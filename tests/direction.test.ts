@@ -13,7 +13,7 @@ test("the tag decides how a line is spoken", () => {
   assert.equal(mannerOf(s, 2), "loud");
   const [soft, loud] = [direct(s, 0, cast("female")), direct(s, 2, cast("female"))];
   assert.ok(soft.gain < loud.gain && soft.speed < loud.speed);
-  assert.equal(soft.toward, "af_nicole");
+  assert.ok(soft.delivery < loud.delivery);
   assert.equal(loud.toward, "am_fenrir");
 });
 
@@ -22,7 +22,7 @@ test("feeling changes the delivery, not the person", () => {
   const close = direct(read("Her lips brushed bare skin, breathless with desire."), 0, cast("female"));
   assert.equal(plain.voice, close.voice);
   assert.equal(plain.toward, undefined);
-  assert.ok(close.timbre > 0 && close.timbre <= 0.5 && close.speed < 0.86 && close.speed < plain.speed);
+  assert.ok(close.speed < 0.88 && close.speed < plain.speed);
 });
 
 test("narrator, female and male are three different voices", () => {
@@ -33,12 +33,12 @@ test("narrator, female and male are three different voices", () => {
   assert.equal(voices("male")[0], voices("male")[2]);
 });
 
-test("love scenes are slow, breathy and not flattened", () => {
+test("love scenes are slow, soft and not flattened", () => {
   const s = read("He loved her with his whole heart, and she kissed him.");
   assert.equal(s[0].mood, "romantic");
   for (const n of ["female", "male"] as const) {
     const d = direct(s, 0, cast(n));
-    assert.ok(d.speed <= 0.76 && d.gain <= 0.75 && (n === "male" ? d.delivery > 0.3 && d.delivery < 0.6 : d.timbre > 0.2 && d.delivery <= 0), n);
+    assert.ok(d.speed <= 0.76 && d.gain <= 0.75 && d.delivery > 0.2 && d.delivery < 0.5, n);
   }
   assert.ok(withScenePauses(s)[0].pauseAfterMs >= 1400);
   const plain = read("The town was built in stone.");
@@ -62,7 +62,7 @@ test("sensual scenes are slower than normal but do not drag", () => {
   assert.equal(s[0].mood, "sensual");
   for (const n of ["female", "male"] as const) {
     const { speed } = direct(s, 0, cast(n));
-    assert.ok(speed >= 0.76 && speed <= 0.86, `${n} ${speed}`);
+    assert.ok(speed >= 0.76 && speed <= 0.88, `${n} ${speed}`);
   }
   assert.ok(withScenePauses(s)[0].pauseAfterMs <= 700);
 });

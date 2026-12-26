@@ -18,6 +18,8 @@ export interface Segment {
   pauseAfterMs: number;
   /** Which paragraph of the chapter this belongs to, so the reader can lay it out. */
   paragraph: number;
+  /** Spoken by somebody other than the storyteller, who may be of the same gender. */
+  other?: boolean;
 }
 
 export interface ParsedChapter {

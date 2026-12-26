@@ -12,7 +12,7 @@ test("every expressive voice, and every voice mixed into it, is American", () =>
           const s: Segment[] = [{ text, pov, mood, rate: 1, pauseAfterMs: 0, paragraph: 0 }];
           for (const narrator of ["auto", "female", "male"] as const) {
             const d = direct(s, 0, { narrator, man });
-            for (const v of [d.voice, d.toward, d.breath]) assert.ok(!v || /^a[fm]_/.test(v), `${man} ${mood} ${v}`);
+            for (const v of [d.voice, d.toward]) assert.ok(!v || /^a[fm]_/.test(v), `${man} ${mood} ${v}`);
           }
         }
 });

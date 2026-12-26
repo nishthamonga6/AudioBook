@@ -21,8 +21,13 @@ export function settleNarrator(segments: Segment[], known?: Teller | null): Segm
   return segments.map((s, i) => (spoken[i] || s.pov === teller ? s : { ...s, pov: teller }));
 }
 
-const TAG =
-  /^(I|he|she) (?:\w+ly )?(?:say|ask|repl(?:y|ie)|answer|whisper|murmur|shout|cr(?:y|ie)|yell|mutter|call|add|tell|told|said|sigh|laugh|snap|continue|breathe|exclaim|insist|demand|beg|scream|agree|admit|repeat|warn|growl|hiss|groan|moan|gasp|bark|mumble|announce|declare|question|interrogate|respond|retort|counter|chuckle|purr|croak|choke|plead|promise|tease|state)\w*\b(?! nothing)/;
+const WHO = "(I|he|she|(?:my|the|his|her) \\p{L}+|\\p{Lu}[\\p{L}’'-]+)";
+const AFTER_COMMA = new RegExp(`^${WHO} `, "u");
+const VERBS =
+  "(?:say|ask|repl(?:y|ie)|answer|whisper|murmur|shout|cr(?:y|ie)|yell|mutter|call|add|tell|told|said|sigh|laugh|snap|continue|breathe|exclaim|insist|demand|beg|scream|agree|admit|repeat|warn|growl|hiss|groan|moan|gasp|bark|mumble|announce|declare|question|interrogate|respond|retort|counter|chuckle|purr|croak|choke|plead|promise|tease|state)\\w*\\b(?! nothing)";
+const TAG = new RegExp(`^${WHO} (?:\\w+ly )?${VERBS}`, "u");
+/** “Daya says, …” in front of a quote. */
+const LEAD = new RegExp(`(?:^|[.!?] )${WHO} (?:\\w+ly )?${VERBS}[^.!?]{0,30}[,:]$`, "u");
 
 /**
  * Puts each quote in one voice, and lets a plain tag right after it decide whose: “…,” I say is the
@@ -39,11 +44,13 @@ export function settleQuotes(segments: Segment[], teller?: Teller | null): Segme
     let end = i + 1;
     while (end < segments.length && spoken[end] && segments[end].paragraph === segments[i].paragraph && !/^[“"«]/.test(segments[end].text)) end++;
     const tag = segments[end]?.paragraph === segments[i].paragraph && !spoken[end] ? segments[end].text : "";
+    const lead = segments[i - 1]?.paragraph === segments[i].paragraph && !spoken[i - 1] ? segments[i - 1].text.match(LEAD)?.[1] : undefined;
     const comma = /,["”»]$/.test(segments[end - 1].text);
-    const who = (comma ? tag.match(/^(I|he|she) /) : /[?!…—–-]["”»]$/.test(segments[end - 1].text) ? tag.match(TAG) : null)?.[1];
+    const who = (comma ? tag.match(AFTER_COMMA) : /[?!…—–-]["”»]$/.test(segments[end - 1].text) ? tag.match(TAG) : null)?.[1] ?? lead;
     const said: Pov | null = who === "he" ? "male" : who === "she" ? "female" : who === "I" && teller && teller !== "none" ? teller : null;
     const pov = said ?? segments[i].pov;
-    for (; i < end; i++) if (out[i].pov !== pov) out[i] = { ...out[i], pov };
+    const other = Boolean(who && who !== "I" && pov === teller);
+    for (; i < end; i++) if (out[i].pov !== pov || other) out[i] = { ...out[i], pov, ...(other ? { other } : {}) };
   }
   return out;
 }

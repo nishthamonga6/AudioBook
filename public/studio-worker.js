@@ -48,17 +48,15 @@ async function load() {
     },
   });
   // A voice is 256 numbers per length: the first half is the sound of the person, the second half
-  // is how they deliver the line. Mixing mostly the second half changes the feeling, not the person.
+  // is how they deliver the line. Only the second half is mixed: that changes the feeling, not the person.
   const model = tts.model;
   const session = model.sessions?.model;
   tts.model = async (inputs) => {
     if (direction) {
       const row = 256 * Math.min(Math.max(inputs.input_ids.dims.at(-1) - 2, 0), 509);
-      // Expression and breath can come from two different voices.
       const lead = (await style(direction.toward)).subarray(row, row + 256);
-      const breath = (await style(direction.breath ?? direction.toward)).subarray(row, row + 256);
       const own = inputs.style.data;
-      for (let i = 0; i < 256; i++) own[i] += i < 128 ? (breath[i] - own[i]) * direction.timbre : (lead[i] - own[i]) * direction.delivery;
+      for (let i = 128; i < 256; i++) own[i] += (lead[i] - own[i]) * direction.delivery;
     }
     if (!session?.inputNames.includes("tokens")) return model(inputs);
     // Some copies of the model use other names for the same inputs.
@@ -149,8 +147,8 @@ onmessage = async ({ data }) => {
     engine ??= load().catch((e) => ((engine = undefined), Promise.reject(e)));
     const tts = await engine;
     if (data.type === "load") return postMessage({ type: "ready", id: data.id });
-    const { voice, speed, gain, toward, breath, timbre, delivery, sound } = data.direction;
-    direction = toward ? { toward, breath, timbre, delivery } : null;
+    const { voice, speed, gain, toward, delivery, sound } = data.direction;
+    direction = toward ? { toward, delivery } : null;
     const audio = await tts.generate(data.text, { voice, speed: speed / (sound?.pitch ?? 1) });
     const wav = finish(sound ? shape(trim(audio.audio), sound) : trim(audio.audio), gain);
     postMessage({ type: "clip", id: data.id, wav }, [wav]);

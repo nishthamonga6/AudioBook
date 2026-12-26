@@ -41,6 +41,14 @@ export function POST(req: Request) {
       await settleTellers(book._id);
       ({ chapter, book } = await ownedChapter(userId, chapterId));
     }
+    // Nobody should hear the storyteller turn into someone else, so this is settled before reading starts.
+    if (quick === true && !chapter.teller && !chapter.narrationBlocked && llmProvider() && (await allow(`analyze:${userId}`, 300, 86_400))) {
+      const teller = await Promise.race([askTeller(chapter.rawText), new Promise<null>((r) => setTimeout(r, 7000, null))]);
+      if (teller) {
+        await saveTeller(chapter, teller);
+        chapter = { ...chapter, teller };
+      }
+    }
     // Older word-rule results and older blocks are done again, because both checks have improved since.
     const recheck =
       (chapter.analysisSource === "rules" || chapter.narrationBlocked) && chapter.rulesVersion !== RULES_VERSION;

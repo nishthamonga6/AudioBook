@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import { ArrowLeft, Check, List, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { direct, MEN, withScenePauses, type Cast } from "@/lib/player/direction";
+import { spokenText } from "@/lib/player/heat";
 import { NarrationEngine, type PlayerState, type Provider } from "@/lib/player/engine";
 import { studioClip, studioReady, studioSupported, warmStudio } from "@/lib/player/studio";
 import type { ChapterData, ChapterMeta, Score, Segment } from "@/lib/types";
@@ -195,7 +196,7 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
     const e = new NarrationEngine(
       latest.current.lines,
       {
-        studio: (i, urgent) => studioClip(latest.current.lines[i].text, direct(latest.current.lines, i, castRef.current), urgent),
+        studio: (i, urgent) => studioClip(spokenText(latest.current.lines, i), direct(latest.current.lines, i, castRef.current), urgent),
         elevenlabs: async (i) => {
           const res = await fetch(`/api/synthesize?chapterId=${data.id}&segment=${i}&v=${latest.current.version}`);
           if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "The voice service did not answer.");

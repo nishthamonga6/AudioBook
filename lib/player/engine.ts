@@ -30,6 +30,7 @@ export class NarrationEngine {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ticker: ReturnType<typeof setInterval> | undefined;
   private clips = new Map<number, Promise<string>>();
+  private basic = false; // reading with the device's voice until the expressive ones are here
   private utterance: SpeechSynthesisUtterance | null = null; // Chrome drops events if this is collected
   private unlocked = false;
   private readonly lang: string;
@@ -72,6 +73,7 @@ export class NarrationEngine {
 
   play() {
     if (!this.segments.length) return;
+    this.basic = false;
     if (this.state.status === "ended") this.set({ index: 0, fraction: 0 });
     if (this.state.provider !== "browser" && !this.unlocked && this.audio) {
       this.unlocked = true;
@@ -183,9 +185,11 @@ export class NarrationEngine {
   private start() {
     this.halt();
     const run = this.run;
-    const downloading = this.state.provider === "studio" && !this.studio.ready();
-    if (downloading) this.studio.warm();
-    if (this.state.provider !== "browser" && !downloading) void this.playClip(run);
+    // Once the device's voice has started a chapter it keeps going: no change of person halfway.
+    const waiting = this.state.provider === "studio" && (this.basic || !this.studio.ready());
+    if (waiting && !this.basic) this.studio.warm();
+    this.basic = waiting;
+    if (this.state.provider !== "browser" && !waiting) void this.playClip(run);
     else this.speak(run);
   }
 

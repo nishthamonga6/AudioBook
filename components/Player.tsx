@@ -44,7 +44,7 @@ export function Player({ engine, state, segment, tone, score, voices, cast, onVo
     >
       {waiting && !state.notice && (
         <p role="status" className="absolute inset-x-0 bottom-full bg-panel px-5 py-2.5 text-center text-sm">
-          {loaded > 0 && loaded < 100 ? `Getting the expressive voices: ${loaded}% of 325 MB. The basic voice reads until they are here.` : "Waking up the expressive voices…"}
+          {loaded > 0 && loaded < 100 ? `Getting the expressive voices: ${loaded}% of 325 MB. The basic voice reads this chapter; pause and play again once they are here.` : "Waking up the expressive voices…"}
         </p>
       )}
       {state.notice && (
