@@ -1,0 +1,9 @@
+node_modules
+.next
+.vercel
+.env
+.env.local
+.DS_Store
+*.tsbuildinfo
+# 310 MB: too big to serve from here, browsers get it from Hugging Face when needed
+public/models

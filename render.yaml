@@ -1,0 +1,21 @@
+# Render setup. In Render: New > Blueprint > pick this repository.
+services:
+  - type: web
+    name: voxbook
+    runtime: node
+    plan: free
+    region: singapore # the closest Render region to the database in Mumbai
+    branch: main
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /auth
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: JWT_SECRET
+        generateValue: true
+      # Render asks for these two when the service is created. Never write them here.
+      - key: MONGODB_URI
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
