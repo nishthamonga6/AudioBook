@@ -1,4 +1,4 @@
-import { isSpoken } from "../analysis/scenes";
+import { speech } from "../analysis/speech";
 import type { Mood, Pov, Segment } from "../types";
 
 /** "auto" follows whoever tells the chapter. */
@@ -25,13 +25,14 @@ export interface Sound {
   bass: number;
 }
 
-export type ManVoice = "boyish" | "husky" | "smooth" | "deep";
+export type ManVoice = "manly" | "husky" | "smooth" | "deep";
 /** The choices under "His voice". */
-export const MEN: Record<ManVoice, { name: string; voice: string; lively?: boolean; sound?: Sound }> = {
-  boyish: { name: "Boyish", voice: "am_puck", lively: true, sound: { pitch: 0.95, bass: 2.5 } },
-  husky: { name: "Husky", voice: "am_liam", lively: true, sound: { pitch: 0.97, bass: 1 } },
+export const MEN: Record<ManVoice, { name: string; voice: string; /** How much of the storyteller's melody he borrows. */ lively?: number; sound?: Sound }> = {
+  // Naturally low, so it hardly needs shaping. Too much of the lively melody made him sound girlish.
+  manly: { name: "Deep and manly", voice: "am_onyx", lively: 0.45, sound: { pitch: 0.97, bass: 1.5 } },
+  husky: { name: "Husky", voice: "am_liam", lively: 0.6, sound: { pitch: 0.97, bass: 1 } },
   smooth: { name: "Smooth", voice: "am_fenrir" },
-  deep: { name: "Deep and heavy", voice: "am_michael", sound: { pitch: 0.86, bass: 3 } },
+  deep: { name: "Extra deep", voice: "am_michael", sound: { pitch: 0.86, bass: 3 } },
 };
 
 /** The listener's choices. */
@@ -104,7 +105,7 @@ export const withScenePauses = (segments: Segment[]): Segment[] =>
 
 export function direct(segments: Segment[], index: number, { narrator, man }: Cast): Direction {
   const s = segments[index];
-  const telling = !isSpoken(s);
+  const telling = !speech(segments)[index];
   const teller = narrator !== "auto" ? narrator : s.pov === "male" ? "male" : "female";
   const gender = telling || s.pov === "narrator" ? teller : (s.pov as Exclude<Pov, "narrator">);
   // A man who tells his own chapter should sound the same when he speaks in it.
@@ -132,9 +133,9 @@ export function direct(segments: Segment[], index: number, { narrator, man }: Ca
   let toward = lean && LEAN[gender][lean];
   let breath: string | undefined;
   if (him?.lively) {
-    breath = toward;
+    breath = toward === voice ? undefined : toward;
     toward = "bm_fable";
-    delivery = LIVELY[s.mood] * (manner === "soft" ? 0.6 : 1);
+    delivery = LIVELY[s.mood] * him.lively * (manner === "soft" ? 0.6 : 1);
     if (!breath) timbre = 0;
   }
   return {

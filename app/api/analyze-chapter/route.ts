@@ -6,6 +6,8 @@ import { needsCarefulCheck, RULES_VERSION } from "@/lib/analysis/rules";
 import { toChapterData } from "@/lib/chapter-data";
 import { handleUser, HttpError, ownedChapter, readJson } from "@/lib/http";
 import { allow } from "@/lib/rate-limit";
+import { TELLER_VERSION } from "@/lib/analysis/teller";
+import { saveTeller, settleTellers } from "@/lib/tellers";
 import type { Mood, Segment } from "@/lib/types";
 import { Book } from "@/models/Book";
 import { Chapter } from "@/models/Chapter";
@@ -34,7 +36,11 @@ async function refreshMoodTags(bookId: Types.ObjectId) {
 export function POST(req: Request) {
   return handleUser(async ({ userId }) => {
     const { chapterId, quick } = await readJson(req);
-    const { chapter } = await ownedChapter(userId, chapterId);
+    let { chapter, book } = await ownedChapter(userId, chapterId);
+    if (book.tellerVersion !== TELLER_VERSION) {
+      await settleTellers(book._id);
+      ({ chapter, book } = await ownedChapter(userId, chapterId));
+    }
     // Older word-rule results and older blocks are done again, because both checks have improved since.
     const recheck =
       (chapter.analysisSource === "rules" || chapter.narrationBlocked) && chapter.rulesVersion !== RULES_VERSION;
@@ -44,7 +50,7 @@ export function POST(req: Request) {
       if (missing && quick === true) return NextResponse.json({ ...toChapterData(chapter), pending: true });
       if (missing && (await allow(`analyze:${userId}`, 300, 86_400))) {
         const teller = await askTeller(chapter.rawText);
-        if (teller) await Chapter.updateOne({ _id: chapter._id }, { $set: { teller } });
+        if (teller) await saveTeller(chapter, teller);
         return NextResponse.json(toChapterData({ ...chapter, teller }));
       }
       return NextResponse.json(toChapterData(chapter));
@@ -69,7 +75,7 @@ export function POST(req: Request) {
       throw new HttpError(429, "You have reached today's limit for new chapters. Come back tomorrow.");
     }
 
-    const [result, teller] = await Promise.all([analyzeChapter(chapter.rawText), chapter.teller ?? askTeller(chapter.rawText)]);
+    const [result, teller] = await Promise.all([analyzeChapter(chapter.rawText, chapter.teller), chapter.teller ?? askTeller(chapter.rawText)]);
     // The AI blocked this before and could not be reached now: keep the block and ask again next time.
     if (chapter.narrationBlocked && chapter.analysisSource === "llm" && result.source === "rules") {
       return NextResponse.json(toChapterData(chapter));
@@ -87,6 +93,7 @@ export function POST(req: Request) {
       ...(teller ? { teller } : {}),
     };
     await Chapter.updateOne({ _id: chapter._id }, { $set: update }, { runValidators: true });
+    if (teller && !chapter.teller) await saveTeller(chapter, teller);
     if (!result.blocked) await refreshMoodTags(chapter.bookId);
     return NextResponse.json({ ...toChapterData({ ...chapter, ...update }), notice: result.notice });
   });

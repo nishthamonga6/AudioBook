@@ -1,4 +1,4 @@
-import { MOODS, POVS, type AnalysisSource, type Mood, type Segment } from "../types";
+import { MOODS, POVS, type AnalysisSource, type Mood, type Segment, type Teller } from "../types";
 import { analyzeWithLlm, llmProvider, ProhibitedContent, type Label } from "./llm";
 import { analyzeWithRules, sexualisesMinors } from "./rules";
 import { toUnits } from "./units";
@@ -37,13 +37,13 @@ export function analyzeByRules(rawText: string): Analysis {
   return { segments: analyzeWithRules(toUnits(rawText)), source: "rules", blocked: false };
 }
 
-export async function analyzeChapter(rawText: string): Promise<Analysis> {
+export async function analyzeChapter(rawText: string, teller?: Teller | null): Promise<Analysis> {
   const rough = analyzeByRules(rawText);
   if (rough.blocked || !llmProvider()) return rough;
   const units = toUnits(rawText);
   const base = rough.segments;
   try {
-    const answer = await analyzeWithLlm(units);
+    const answer = await analyzeWithLlm(units, teller);
     if (answer.minorInSexualContent) return { ...blocked, source: "llm" };
     return { segments: mergeLabels(base, answer.segments), source: "llm", blocked: false };
   } catch (err) {

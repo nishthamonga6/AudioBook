@@ -75,7 +75,7 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
   const audio = useRef<HTMLAudioElement | null>(null);
   const autoplay = useRef(false);
   const prefs = useRef({ speed: 1, provider });
-  const [cast, setCast] = useState<Cast>({ narrator: "auto", man: "boyish" });
+  const [cast, setCast] = useState<Cast>({ narrator: "auto", man: "manly" });
   const castRef = useRef(cast);
   const sample = useRef<HTMLAudioElement | null>(null);
   const [voices, setVoices] = useState<Provider[] | null>(null); // null while checking the device
@@ -102,8 +102,8 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
       prefs.current.provider = saved && list.includes(saved) ? saved : list[0];
       const man = localStorage.getItem("voxbook-man") ?? "";
       castRef.current = {
-        narrator: (["female", "male"] as const).find((n) => n === localStorage.getItem("voxbook-teller")) ?? "auto",
-        man: man in MEN ? (man as Cast["man"]) : "boyish",
+        narrator: "auto", // never remembered: one saved choice would read every chapter of every book
+        man: man in MEN ? (man as Cast["man"]) : "manly",
       };
       setCast(castRef.current);
       setVoices(list);
@@ -119,7 +119,6 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
   const chooseCast = useCallback((change: Partial<Cast>) => {
     castRef.current = { ...castRef.current, ...change };
     setCast(castRef.current);
-    localStorage.setItem("voxbook-teller", castRef.current.narrator);
     localStorage.setItem("voxbook-man", castRef.current.man);
     if (engine?.state.provider !== "studio") return;
     const reading = engine.state.status === "playing" || engine.state.status === "loading";

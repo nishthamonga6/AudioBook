@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import { FileUp, X } from "lucide-react";
+import { MAX_UPLOAD_MB as maxMb, PIECE_BYTES } from "@/lib/upload-limit";
 import { Cover } from "./Cover";
 
 const TYPES = ["pdf", "docx", "csv", "xlsx"];
@@ -11,7 +12,39 @@ const HINTS = [
   ["CSV, XLSX", "A text column with a chapter column reads like a book. Other tables are read row by row."],
 ];
 
-export function Uploader({ maxMb }: { maxMb: number }) {
+class UploadError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+  /** No answer, or a hiccup on the server: worth another try. */
+  get retry() {
+    return this.status === 0 || this.status >= 500;
+  }
+}
+
+/** XMLHttpRequest because fetch cannot report upload progress. */
+function send(url: string, body: FormData | Blob, onProgress?: (part: number) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.upload.onprogress = (ev) => ev.lengthComputable && onProgress?.(ev.loaded / ev.total);
+    xhr.onerror = () => reject(new UploadError("The upload was cut off. Check your internet and try again.", 0));
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve();
+      let message = "The upload did not work. Try again in a moment.";
+      try {
+        message = JSON.parse(xhr.responseText).error ?? message;
+      } catch {}
+      reject(new UploadError(message, xhr.status));
+    };
+    xhr.open("POST", url);
+    xhr.send(body);
+  });
+}
+
+export function Uploader() {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const depth = useRef(0);
@@ -43,33 +76,45 @@ export function Uploader({ maxMb }: { maxMb: number }) {
     if (input.current) input.current.value = "";
   }
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
     if (!file || busy) return;
-    const form = new FormData();
-    form.set("file", file);
-    form.set("title", title);
     setError("");
     setProgress(0);
-    // XMLHttpRequest because fetch cannot report upload progress.
-    const xhr = new XMLHttpRequest();
-    const fail = (message: string) => {
+    try {
+      const form = new FormData();
+      form.set("title", title);
+      if (file.size <= PIECE_BYTES) {
+        form.set("file", file);
+        await send("/api/upload", form, setProgress);
+      } else {
+        // Big files go in pieces. A piece that gets cut off is sent again, not the whole file.
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, "0")).join("");
+        for (let at = 0, index = 0; at < file.size; at += PIECE_BYTES, index++) {
+          const piece = file.slice(at, at + PIECE_BYTES);
+          const report = (part: number) => setProgress(Math.min(0.99, (at + part * piece.size) / file.size));
+          for (let tries = 1; ; tries++) {
+            try {
+              await send(`/api/upload/piece?id=${id}&index=${index}`, piece, report);
+              break;
+            } catch (err) {
+              if (!(err instanceof UploadError) || !err.retry || tries === 4) throw err;
+              await new Promise((r) => setTimeout(r, tries * 1500));
+            }
+          }
+        }
+        setProgress(1);
+        form.set("uploadId", id);
+        form.set("name", file.name);
+        form.set("size", String(file.size));
+        await send("/api/upload", form);
+      }
+      router.push("/library");
+    } catch (err) {
+      if (err instanceof UploadError && err.status === 401) return location.assign("/auth");
       setProgress(null);
-      setError(message);
-    };
-    xhr.upload.onprogress = (ev) => ev.lengthComputable && setProgress(ev.loaded / ev.total);
-    xhr.onerror = () => fail("The upload was cut off. Check your internet and try again.");
-    xhr.onload = () => {
-      if (xhr.status === 201) return router.push("/library");
-      if (xhr.status === 401) return location.assign("/auth");
-      let message = "The upload did not work. Try again in a moment.";
-      try {
-        message = JSON.parse(xhr.responseText).error ?? message;
-      } catch {}
-      fail(message);
-    };
-    xhr.open("POST", "/api/upload");
-    xhr.send(form);
+      setError(err instanceof UploadError ? err.message : "The upload did not work. Try again in a moment.");
+    }
   }
 
   return (

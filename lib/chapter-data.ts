@@ -1,4 +1,5 @@
 import { perform, scoreScenes } from "./analysis/scenes";
+import { guessTeller } from "./analysis/teller";
 import type { AnalysisSource, ChapterData, Segment, Teller } from "./types";
 
 interface Source {
@@ -21,11 +22,13 @@ export function toChapterData(c: Source): ChapterData {
     pauseAfterMs,
     paragraph,
   }));
+  // Until the AI has looked, a careful guess is better than always starting with the woman's voice.
+  const teller = c.teller ?? (c.analysisSource === "llm" ? null : guessTeller(c.rawText));
   return {
     id: c._id.toString(),
     rawText: c.rawText,
     lastPositionSeconds: c.lastPositionSeconds,
-    segments: perform(plain, c.teller),
+    segments: perform(plain, teller),
     score: scoreScenes(plain),
     blocked: c.narrationBlocked,
     source: c.analysisSource ?? null,

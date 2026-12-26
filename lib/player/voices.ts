@@ -32,6 +32,6 @@ export function pickVoices(all: SpeechSynthesisVoice[], lang: string): VoiceSet 
   return {
     narrator: { voice: narrator, pitch: 1 },
     female: { voice: female ?? narrator, pitch: female ? 1.06 : 1.35 },
-    male: { voice: male ?? narrator, pitch: male ? 0.94 : 0.65 },
+    male: { voice: male ?? narrator, pitch: male ? 0.86 : 0.6 },
   };
 }

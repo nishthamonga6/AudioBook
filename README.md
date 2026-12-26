@@ -32,7 +32,7 @@ Restart the server after changing `.env.local`. With an AI or ElevenLabs key set
 4. Under Environment Variables add `MONGODB_URI` (the Atlas address, ending in `/voxbook`), a new `JWT_SECRET`, and any AI keys.
 5. Deploy.
 
-Vercel does not accept uploads over 4.5 MB, so the limit there is 4 MB. Locally it is 25 MB.
+Files can be up to 25 MB. Vercel does not accept requests over 4.5 MB, so files over 3 MB are sent in pieces, kept in MongoDB for a moment and joined on the server.
 
 ## Voices and feeling
 

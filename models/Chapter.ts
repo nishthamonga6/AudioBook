@@ -28,6 +28,7 @@ const chapterSchema = new Schema({
   analyzedAt: { type: Date },
   rulesVersion: { type: Number },
   teller: { type: String, enum: ["male", "female", "none"] },
+  tellerGroup: { type: String }, // chapters told by the same person share this
   narrationBlocked: { type: Boolean, default: false },
 });
 chapterSchema.index({ bookId: 1, chapterNumber: 1 }, { unique: true });

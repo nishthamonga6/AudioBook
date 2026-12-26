@@ -7,6 +7,7 @@ const bookSchema = new Schema({
   fileType: { type: String, enum: ["pdf", "docx", "csv", "xlsx"], required: true },
   moodTags: { type: [{ type: String, enum: MOODS }], default: [] },
   totalChapters: { type: Number, required: true },
+  tellerVersion: { type: Number }, // set once the storytellers have been worked out
   createdAt: { type: Date, default: Date.now },
 });
 bookSchema.index({ userId: 1, createdAt: -1 });

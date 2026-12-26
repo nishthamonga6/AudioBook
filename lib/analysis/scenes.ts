@@ -1,6 +1,6 @@
 import type { Mood, Pov, Score, Segment, Teller } from "../types";
+import { speech } from "./speech";
 
-export const isSpoken = (s: Segment) => /^[“"«]/.test(s.text);
 const FIRST_PERSON = /\b(?:I|I['’](?:m|ve|d|ll)|my|me|myself)\b/;
 
 /**
@@ -9,7 +9,8 @@ const FIRST_PERSON = /\b(?:I|I['’](?:m|ve|d|ll)|my|me|myself)\b/;
  * answer about the whole chapter, or else the majority of the lines.
  */
 export function settleNarrator(segments: Segment[], known?: Teller | null): Segment[] {
-  const told = segments.filter((s) => !isSpoken(s));
+  const spoken = speech(segments);
+  const told = segments.filter((_, i) => !spoken[i]);
   if (!told.length) return segments;
   const votes = { male: 0, female: 0 };
   for (const s of told) if (s.pov !== "narrator") votes[s.pov]++;
@@ -17,7 +18,34 @@ export function settleNarrator(segments: Segment[], known?: Teller | null): Segm
   const cast = votes.male + votes.female;
   const majority: Pov = firstPerson && cast >= Math.max(3, told.length * 0.1) ? (votes.male > votes.female ? "male" : "female") : "narrator";
   const teller: Pov = known ? (known === "none" ? "narrator" : known) : majority;
-  return segments.map((s) => (isSpoken(s) || s.pov === teller ? s : { ...s, pov: teller }));
+  return segments.map((s, i) => (spoken[i] || s.pov === teller ? s : { ...s, pov: teller }));
+}
+
+const TAG =
+  /^(I|he|she) (?:\w+ly )?(?:say|ask|repl(?:y|ie)|answer|whisper|murmur|shout|cr(?:y|ie)|yell|mutter|call|add|tell|told|said|sigh|laugh|snap|continue|breathe|exclaim|insist|demand|beg|scream|agree|admit|repeat|warn|growl|hiss|groan|moan|gasp|bark|mumble|announce|declare|question|interrogate|respond|retort|counter|chuckle|purr|croak|choke|plead|promise|tease|state)\w*\b(?! nothing)/;
+
+/**
+ * Puts each quote in one voice, and lets a plain tag right after it decide whose: “…,” I say is the
+ * storyteller, “…,” he says is a man.
+ */
+export function settleQuotes(segments: Segment[], teller?: Teller | null): Segment[] {
+  const spoken = speech(segments);
+  const out = [...segments];
+  for (let i = 0; i < segments.length; ) {
+    if (!spoken[i]) {
+      i++;
+      continue;
+    }
+    let end = i + 1;
+    while (end < segments.length && spoken[end] && segments[end].paragraph === segments[i].paragraph && !/^[“"«]/.test(segments[end].text)) end++;
+    const tag = segments[end]?.paragraph === segments[i].paragraph && !spoken[end] ? segments[end].text : "";
+    const comma = /,["”»]$/.test(segments[end - 1].text);
+    const who = (comma ? tag.match(/^(I|he|she) /) : /[?!…—–-]["”»]$/.test(segments[end - 1].text) ? tag.match(TAG) : null)?.[1];
+    const said: Pov | null = who === "he" ? "male" : who === "she" ? "female" : who === "I" && teller && teller !== "none" ? teller : null;
+    const pov = said ?? segments[i].pov;
+    for (; i < end; i++) if (out[i].pov !== pov) out[i] = { ...out[i], pov };
+  }
+  return out;
 }
 
 const MOODS: Mood[] = ["sensual", "romantic", "dramatic", "suspense", "neutral"];
@@ -90,7 +118,7 @@ export function scoreScenes(segments: Segment[], scenes = sceneMoods(segments)):
 
 /** Labels as they should be performed: one storyteller, and plain lines carried by their scene. */
 export function perform(segments: Segment[], teller?: Teller | null): Segment[] {
-  const settled = settleNarrator(segments, teller);
+  const settled = settleNarrator(settleQuotes(segments, teller), teller);
   const scenes = sceneMoods(settled);
   return settled.map((s, i) => {
     if (s.mood !== "neutral" || scenes[i] === "neutral") return s;

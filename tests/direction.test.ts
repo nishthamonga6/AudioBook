@@ -4,7 +4,7 @@ import { analyzeWithRules } from "../lib/analysis/rules";
 import { toUnits } from "../lib/analysis/units";
 import { direct, mannerOf, MEN, withScenePauses, type ManVoice, type NarratorVoice } from "../lib/player/direction";
 
-const cast = (narrator: NarratorVoice, man: ManVoice = "boyish") => ({ narrator, man });
+const cast = (narrator: NarratorVoice, man: ManVoice = "manly") => ({ narrator, man });
 const read = (t: string) => analyzeWithRules(toUnits(t));
 
 test("the tag decides how a line is spoken", () => {
@@ -39,7 +39,7 @@ test("love scenes are slow, breathy and not flattened", () => {
   assert.equal(s[0].mood, "romantic");
   for (const n of ["female", "male"] as const) {
     const d = direct(s, 0, cast(n));
-    assert.ok(d.speed <= 0.76 && d.gain <= 0.75 && d.timbre > 0.2 && (n === "male" ? d.delivery > 0.8 : d.delivery <= 0), n);
+    assert.ok(d.speed <= 0.76 && d.gain <= 0.75 && (n === "male" ? d.delivery > 0.3 && d.delivery < 0.6 : d.timbre > 0.2 && d.delivery <= 0), n);
   }
   assert.ok(withScenePauses(s)[0].pauseAfterMs >= 1400);
   const plain = read("The town was built in stone.");
