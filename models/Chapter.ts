@@ -1,0 +1,36 @@
+import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
+import { MOODS, POVS } from "@/lib/types";
+
+const segmentSchema = new Schema(
+  {
+    text: { type: String, required: true },
+    pov: { type: String, enum: POVS, required: true },
+    mood: { type: String, enum: MOODS, required: true },
+    rate: { type: Number, min: 0.8, max: 1.15, required: true },
+    pauseAfterMs: { type: Number, min: 0, max: 3000, required: true },
+    paragraph: { type: Number, required: true },
+  },
+  { _id: false },
+);
+
+const chapterSchema = new Schema({
+  bookId: { type: Schema.Types.ObjectId, ref: "Book", required: true },
+  chapterNumber: { type: Number, required: true },
+  title: { type: String, required: true },
+  rawText: { type: String, required: true },
+  analyzedSegments: { type: [segmentSchema], default: [] },
+  lastPositionSeconds: { type: Number, default: 0 },
+  isCompleted: { type: Boolean, default: false },
+
+  // Bookkeeping around the fields above.
+  wordCount: { type: Number, default: 0 },
+  analysisSource: { type: String, enum: ["llm", "rules"] },
+  analyzedAt: { type: Date },
+  rulesVersion: { type: Number },
+  teller: { type: String, enum: ["male", "female", "none"] },
+  narrationBlocked: { type: Boolean, default: false },
+});
+chapterSchema.index({ bookId: 1, chapterNumber: 1 }, { unique: true });
+
+type ChapterDoc = InferSchemaType<typeof chapterSchema>;
+export const Chapter = (models.Chapter as Model<ChapterDoc>) || model<ChapterDoc>("Chapter", chapterSchema);

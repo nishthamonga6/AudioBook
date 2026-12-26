@@ -1,0 +1,383 @@
+"use client";
+import Link from "next/link";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ArrowLeft, Check, List, X } from "lucide-react";
+import { api } from "@/lib/api";
+import { direct, MEN, withScenePauses, type Cast } from "@/lib/player/direction";
+import { NarrationEngine, type PlayerState, type Provider } from "@/lib/player/engine";
+import { studioClip, studioReady, studioSupported, warmStudio } from "@/lib/player/studio";
+import type { ChapterData, ChapterMeta, Score, Segment } from "@/lib/types";
+import { Cover } from "./Cover";
+import { MOOD_COLOR } from "./mood";
+import { Player } from "./Player";
+
+interface Props {
+  title: string;
+  chapters: ChapterMeta[];
+  startId: string;
+  provider: Provider;
+}
+
+const EMPTY: PlayerState = { status: "idle", index: 0, fraction: 0, speed: 1, provider: "browser", notice: null };
+const noop = () => () => {};
+
+/** Paragraphs of the chapter. Only re-renders when the spoken segment changes. */
+const Page = memo(function Page({ segments, active, onJump }: { segments: Segment[]; active: number; onJump: (i: number) => void }) {
+  const paragraphs = useMemo(() => {
+    const groups: { key: number; items: { s: Segment; i: number }[] }[] = [];
+    segments.forEach((s, i) => {
+      if (groups.at(-1)?.key !== s.paragraph) groups.push({ key: s.paragraph, items: [] });
+      groups.at(-1)!.items.push({ s, i });
+    });
+    return groups;
+  }, [segments]);
+  const current = active >= 0 ? segments[active]?.paragraph : -1;
+  return (
+    <div className="space-y-5 font-read text-[1.2rem] leading-[1.65]">
+      {paragraphs.map(({ key, items }) => {
+        const on = key === current;
+        return (
+          <p
+            key={key}
+            data-active={on || undefined}
+            className="border-l-2 pl-4 transition-[color,border-color] duration-500 sm:-ml-[18px]"
+            style={{ borderColor: on ? MOOD_COLOR[segments[active].mood] : "transparent", color: on ? "var(--color-paper)" : active >= 0 ? "#a3a5ad" : "#d5d4d0" }}
+          >
+            {items.map(({ s, i }) => (
+              <span
+                key={i}
+                onClick={() => { if (!window.getSelection()?.toString()) onJump(i); }}
+                className="cursor-pointer decoration-1 underline-offset-[6px] hover:underline"
+                style={i === active ? { textDecoration: "underline", textDecorationColor: MOOD_COLOR[s.mood], textDecorationThickness: "2px" } : undefined}
+              >
+                {s.text}{" "}
+              </span>
+            ))}
+          </p>
+        );
+      })}
+    </div>
+  );
+});
+
+export function Reader({ title, chapters: initial, startId, provider }: Props) {
+  const [chapters, setChapters] = useState(initial);
+  const [currentId, setCurrentId] = useState(startId);
+  const [data, setData] = useState<ChapterData | null>(null);
+  const [lines, setLines] = useState<Segment[]>([]); // what is shown and read; the AI may refine it
+  const [score, setScore] = useState<Score[]>([]);
+  const latest = useRef<{ lines: Segment[]; version: string }>({ lines: [], version: "0" });
+  const engineRef = useRef<NarrationEngine | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [engine, setEngine] = useState<NarrationEngine | null>(null);
+  const [drawer, setDrawer] = useState(false);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const autoplay = useRef(false);
+  const prefs = useRef({ speed: 1, provider });
+  const [cast, setCast] = useState<Cast>({ narrator: "auto", man: "boyish" });
+  const castRef = useRef(cast);
+  const sample = useRef<HTMLAudioElement | null>(null);
+  const [voices, setVoices] = useState<Provider[] | null>(null); // null while checking the device
+  const scrolledAt = useRef(0);
+
+  const position = chapters.findIndex((c) => c.id === currentId);
+  const chapter = chapters[position];
+  const state = useSyncExternalStore(engine?.subscribe ?? noop, engine?.getState ?? (() => EMPTY), () => EMPTY);
+  const started = state.status !== "idle" || state.index > 0 || state.fraction > 0;
+
+  const open = useCallback((id: string, play: boolean) => {
+    autoplay.current = play;
+    setDrawer(false);
+    setCurrentId(id);
+  }, []);
+
+  // Decide on the voices once: the saved choice, else the best this device can do.
+  useEffect(() => {
+    let live = true;
+    studioSupported().then((studio) => {
+      if (!live) return;
+      const list: Provider[] = [...(provider === "elevenlabs" ? (["elevenlabs"] as const) : []), ...(studio ? (["studio"] as const) : []), "browser"];
+      const saved = localStorage.getItem("voxbook-voice") as Provider | null;
+      prefs.current.provider = saved && list.includes(saved) ? saved : list[0];
+      const man = localStorage.getItem("voxbook-man") ?? "";
+      castRef.current = {
+        narrator: (["female", "male"] as const).find((n) => n === localStorage.getItem("voxbook-teller")) ?? "auto",
+        man: man in MEN ? (man as Cast["man"]) : "boyish",
+      };
+      setCast(castRef.current);
+      setVoices(list);
+      if (prefs.current.provider === "studio") void warmStudio(true);
+    });
+    return () => { live = false; };
+  }, [provider]);
+
+  const chooseVoices = useCallback((p: Provider) => {
+    localStorage.setItem("voxbook-voice", p);
+    engine?.setProvider(p);
+  }, [engine]);
+  const chooseCast = useCallback((change: Partial<Cast>) => {
+    castRef.current = { ...castRef.current, ...change };
+    setCast(castRef.current);
+    localStorage.setItem("voxbook-teller", castRef.current.narrator);
+    localStorage.setItem("voxbook-man", castRef.current.man);
+    if (engine?.state.provider !== "studio") return;
+    const reading = engine.state.status === "playing" || engine.state.status === "loading";
+    engine.setProvider("studio"); // remakes the lines, and carries on if it was reading
+    if (reading || !change.man) return engine.prepare();
+    // Not reading: say something in the new voice, so the choice can be heard.
+    const line = [{ text: "You really thought I was going to let you walk away from me?", pov: "male" as const, mood: "neutral" as const, rate: 0.97, pauseAfterMs: 0, paragraph: 0 }];
+    const player = (sample.current ??= new Audio());
+    player.pause();
+    const wanted = change.man;
+    studioClip(line[0].text, direct(line, 0, castRef.current), true).then((blob) => {
+      if (castRef.current.man !== wanted || (engine.state.status === "playing")) return;
+      const url = URL.createObjectURL(blob);
+      player.src = url;
+      player.onended = () => URL.revokeObjectURL(url);
+      void player.play().catch(() => {});
+    }, () => {});
+    engine.prepare();
+  }, [engine]);
+  useEffect(() => { if (state.status === "playing") sample.current?.pause(); }, [state.status]);
+  useEffect(() => () => sample.current?.pause(), []);
+
+  // Load the chapter. The first visit also analyses it, which can take a few seconds with AI.
+  useEffect(() => {
+    let live = true;
+    setData(null);
+    setError("");
+    window.scrollTo({ top: 0 });
+    window.history.replaceState(null, "", `?chapter=${initial.find((c) => c.id === currentId)?.chapterNumber}`);
+    const show = (d: ChapterData) => {
+      latest.current = { lines: withScenePauses(d.segments), version: d.version };
+      setLines(latest.current.lines);
+      setScore(d.score);
+    };
+    const analyse = (chapterId: string, quick: boolean) => api<ChapterData>("/api/analyze-chapter", "POST", { chapterId, quick });
+    let later: ReturnType<typeof setTimeout> | undefined;
+    (async () => {
+      const first = await analyse(currentId, true);
+      if (!live) return;
+      show(first);
+      setData(first);
+      if (first.pending) {
+        // Listening can start now; the AI's better casting slides in when it is done.
+        const better = await analyse(currentId, false).catch(() => null);
+        if (!live) return;
+        if (better?.blocked) setData(better);
+        else if (better && (better.source === "llm" || better.version !== first.version)) {
+          show(better);
+          engineRef.current?.relabel(latest.current.lines);
+        }
+      }
+      // Then have the next chapter ready too, without crowding the AI's per-minute limit.
+      const next = initial[initial.findIndex((c) => c.id === currentId) + 1];
+      if (next) later = setTimeout(() => void analyse(next.id, false).catch(() => {}), 15_000);
+    })().catch((e: Error) => live && setError(e.message));
+    return () => {
+      live = false;
+      clearTimeout(later);
+    };
+  }, [currentId, attempt, initial]);
+
+  const markDone = useCallback((id: string, isCompleted: boolean, extra = {}) => {
+    setChapters((list) => list.map((c) => (c.id === id ? { ...c, isCompleted } : c)));
+    api(`/api/chapters/${id}`, "PATCH", { isCompleted, ...extra }).catch((e: Error) => {
+      setChapters((list) => list.map((c) => (c.id === id ? { ...c, isCompleted: !isCompleted } : c)));
+      setError(e.message);
+    });
+  }, []);
+
+  // One engine per chapter, plus saving the position while it plays.
+  useEffect(() => {
+    if (!voices || !data || data.blocked || !data.segments.length) return;
+    audio.current ??= new Audio();
+    const e = new NarrationEngine(
+      latest.current.lines,
+      {
+        studio: (i, urgent) => studioClip(latest.current.lines[i].text, direct(latest.current.lines, i, castRef.current), urgent),
+        elevenlabs: async (i) => {
+          const res = await fetch(`/api/synthesize?chapterId=${data.id}&segment=${i}&v=${latest.current.version}`);
+          if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "The voice service did not answer.");
+          return res.blob();
+        },
+      },
+      audio.current,
+      { ready: studioReady, warm: () => void warmStudio() },
+      { startAt: data.lastPositionSeconds, ...prefs.current },
+    );
+    let saved = Math.round(e.seconds);
+    const save = () => {
+      const now = Math.round(e.seconds);
+      if (now === saved || e.state.status === "ended") return;
+      saved = now;
+      fetch(`/api/chapters/${data.id}`, {
+        method: "PATCH",
+        keepalive: true, // still sent when the tab is closing
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lastPositionSeconds: now }),
+      }).catch(() => { saved = -1; });
+    };
+    let last = e.state.status;
+    const unsubscribe = e.subscribe(() => {
+      prefs.current = { speed: e.state.speed, provider: e.state.provider };
+      if (e.state.status !== last) {
+        last = e.state.status;
+        if (last === "paused") save();
+      }
+    });
+    const timer = setInterval(save, 8000);
+    window.addEventListener("pagehide", save);
+    e.onEnded = () => {
+      markDone(data.id, true, { lastPositionSeconds: 0 });
+      const at = initial.findIndex((c) => c.id === data.id);
+      if (initial[at + 1]) open(initial[at + 1].id, true);
+    };
+    setEngine(e);
+    engineRef.current = e;
+    if (autoplay.current) e.play();
+    else if (studioReady()) e.prepare();
+    else if (prefs.current.provider === "studio") void warmStudio(true).then(() => engineRef.current === e && e.prepare());
+    autoplay.current = false;
+    return () => {
+      save();
+      clearInterval(timer);
+      window.removeEventListener("pagehide", save);
+      unsubscribe();
+      e.destroy();
+      setEngine(null);
+      if (engineRef.current === e) engineRef.current = null;
+    };
+  }, [data, voices, initial, markDone, open]);
+
+  // Keep the spoken paragraph in view, unless the reader has just scrolled away.
+  useEffect(() => {
+    const touch = () => { scrolledAt.current = Date.now(); };
+    window.addEventListener("wheel", touch, { passive: true });
+    window.addEventListener("touchmove", touch, { passive: true });
+    return () => {
+      window.removeEventListener("wheel", touch);
+      window.removeEventListener("touchmove", touch);
+    };
+  }, []);
+  const paragraph = started ? lines[state.index]?.paragraph : undefined;
+  useEffect(() => {
+    if (paragraph === undefined || Date.now() - scrolledAt.current < 5000) return;
+    document.querySelector("[data-active]")?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [paragraph, engine]);
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setDrawer(false);
+      const el = ev.target as HTMLElement;
+      if (!engine || ev.metaKey || ev.ctrlKey || ev.altKey || el.closest("input, select, button, a, textarea")) return;
+      if (ev.key === " ") engine.toggle();
+      else if (ev.key === "ArrowLeft") engine.skip(-15);
+      else if (ev.key === "ArrowRight") engine.skip(15);
+      else return;
+      ev.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [engine]);
+
+  const jump = useCallback((i: number) => engine?.jumpTo(i, true), [engine]);
+  const segment = data && !data.blocked ? lines[state.index] : undefined;
+  const tone = MOOD_COLOR[segment?.mood ?? "neutral"];
+  const done = chapters.filter((c) => c.isCompleted).length;
+
+  return (
+    <div className="lg:grid lg:grid-cols-[17.5rem_1fr]">
+      {drawer && <div onClick={() => setDrawer(false)} className="fixed inset-0 z-30 bg-black/60 lg:hidden" />}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-[17.5rem] flex-col bg-panel transition-[translate,visibility] duration-300 lg:sticky lg:top-0 lg:z-10 lg:h-dvh lg:visible lg:translate-x-0 ${drawer ? "" : "invisible -translate-x-full"}`}
+      >
+        <div className="flex items-start gap-4 p-5">
+          <Cover title={title} className="w-16 shrink-0" />
+          <div className="min-w-0 flex-1">
+            <h1 className="line-clamp-3 font-display font-semibold leading-tight">{title}</h1>
+            <p className="mt-1.5 text-xs text-soft">{done} of {chapters.length} finished</p>
+          </div>
+          <button onClick={() => setDrawer(false)} aria-label="Close chapters" className="-m-2 p-2 text-soft lg:hidden"><X size={18} /></button>
+        </div>
+        <nav aria-label="Chapters" className="min-h-0 flex-1 overflow-y-auto border-t border-line px-3 pb-32 pt-3">
+          <ol>
+            {chapters.map((c) => {
+              const here = c.id === currentId;
+              return (
+                <li key={c.id} className="flex items-start gap-1">
+                  <button
+                    onClick={() => markDone(c.id, !c.isCompleted)}
+                    aria-label={`${c.title}: mark as ${c.isCompleted ? "not finished" : "finished"}`}
+                    aria-pressed={c.isCompleted}
+                    className="group/check mt-1 shrink-0 p-2"
+                  >
+                    <span className={`grid size-4 place-items-center rounded-full border transition-colors ${c.isCompleted ? "border-butter bg-butter text-ink" : "border-[#5a5e6a] text-transparent group-hover/check:border-butter"}`}>
+                      <Check size={11} strokeWidth={3.5} />
+                    </span>
+                  </button>
+                  <button onClick={() => open(c.id, false)} aria-current={here ? "true" : undefined} className={`group min-w-0 flex-1 py-2 text-left text-sm leading-snug ${here ? "text-paper" : "text-soft hover:text-paper"}`}>
+                    <span className="ul" aria-current={here ? "page" : undefined}>{c.title}</span>
+                    <span className="mt-0.5 block text-xs text-soft">{c.minutes} min</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+      </aside>
+
+      <main className="min-w-0 px-5 pb-56 pt-5 sm:px-8 sm:pb-44">
+        <div className="flex items-center justify-between text-sm">
+          <Link href="/library" className="group inline-flex items-center gap-2 text-soft hover:text-paper"><ArrowLeft size={15} /><span className="ul">Library</span></Link>
+          <button onClick={() => setDrawer(true)} className="group inline-flex items-center gap-2 text-soft hover:text-paper lg:hidden"><List size={16} /><span className="ul">Chapters</span></button>
+        </div>
+        <article className="mx-auto max-w-[40rem] pt-10 sm:pt-14">
+          <h2 className="font-display text-3xl font-semibold leading-tight tracking-tight">{chapter.title}</h2>
+          <p className="mb-8 mt-2 text-sm text-soft">
+            Chapter {position + 1} of {chapters.length} · about {chapter.minutes} min
+          </p>
+          {error && (
+            <p role="alert" className="mb-6 text-sm text-romantic">
+              {error} {!data && <button onClick={() => setAttempt((n) => n + 1)} className="ul ml-2 text-paper">Try again</button>}
+            </p>
+          )}
+          {data?.notice && <p role="status" className="mb-6 text-sm text-soft">{data.notice}</p>}
+          {data?.blocked ? (
+            <>
+              <p role="status" className="mb-8 rounded-xl bg-panel p-5 text-sm leading-relaxed">
+                VoxBook does not narrate this chapter. It seems to mix sexual content with someone under 18. You can move on to another chapter.
+              </p>
+            </>
+          ) : data ? (
+            <div className="animate-rise"><Page segments={lines} active={started ? state.index : -1} onJump={jump} /></div>
+          ) : (
+            !error && (
+              <div role="status" aria-label="Casting the voices" className="space-y-6">
+                <p className="text-sm text-soft">Casting the voices…</p>
+                {[100, 94, 97, 60, 0, 98, 92, 45].map((w, i) => <div key={i} className="h-3 animate-pulse rounded bg-panel" style={{ width: `${w}%`, animationDelay: `${i * 90}ms` }} />)}
+              </div>
+            )
+          )}
+        </article>
+      </main>
+
+      <Player
+        engine={engine}
+        state={state}
+        segment={segment}
+        tone={tone}
+        score={score[state.index] ?? "neutral"}
+        voices={voices ?? []}
+        cast={cast}
+        onVoices={chooseVoices}
+        onCast={chooseCast}
+        hasPrevious={position > 0}
+        hasNext={position < chapters.length - 1}
+        onPrevious={() => open(chapters[position - 1].id, state.status === "playing")}
+        onNext={() => open(chapters[position + 1].id, state.status === "playing")}
+      />
+    </div>
+  );
+}

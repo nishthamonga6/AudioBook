@@ -1,0 +1,15 @@
+import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
+import { MOODS } from "@/lib/types";
+
+const bookSchema = new Schema({
+  userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  title: { type: String, required: true, trim: true },
+  fileType: { type: String, enum: ["pdf", "docx", "csv", "xlsx"], required: true },
+  moodTags: { type: [{ type: String, enum: MOODS }], default: [] },
+  totalChapters: { type: Number, required: true },
+  createdAt: { type: Date, default: Date.now },
+});
+bookSchema.index({ userId: 1, createdAt: -1 });
+
+type BookDoc = InferSchemaType<typeof bookSchema>;
+export const Book = (models.Book as Model<BookDoc>) || model<BookDoc>("Book", bookSchema);

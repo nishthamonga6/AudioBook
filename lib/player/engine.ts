@@ -1,0 +1,335 @@
+import { buildTimeline, locate, type Timeline } from "../timeline";
+import type { Segment } from "../types";
+import { pickVoices, textLanguage } from "./voices";
+
+export type Provider = "elevenlabs" | "studio" | "browser";
+/** Makes or fetches the audio for one segment. Urgent means the listener is waiting for it. */
+export type ClipSource = (index: number, urgent: boolean) => Promise<Blob>;
+export interface PlayerState {
+  status: "idle" | "loading" | "playing" | "paused" | "ended";
+  index: number;
+  /** How far into the current segment, 0 to 1. */
+  fraction: number;
+  speed: number;
+  provider: Provider;
+  notice: string | null;
+}
+
+// A very short silent clip, played on the first tap so Safari lets later clips start by themselves.
+const SILENCE = "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==";
+
+/** Plays one chapter, segment by segment, with audio clips (ElevenLabs or the expressive voices) or the device's own voices. */
+export class NarrationEngine {
+  state: PlayerState;
+  timeline: Timeline;
+  onEnded: () => void = () => {};
+
+  private listeners = new Set<() => void>();
+  // Every start or stop bumps this. Callbacks from an older run see the mismatch and do nothing.
+  private run = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private ticker: ReturnType<typeof setInterval> | undefined;
+  private clips = new Map<number, Promise<string>>();
+  private utterance: SpeechSynthesisUtterance | null = null; // Chrome drops events if this is collected
+  private unlocked = false;
+  private readonly lang: string;
+
+  constructor(
+    private segments: Segment[],
+    private readonly sources: Record<Exclude<Provider, "browser">, ClipSource>,
+    private readonly audio: HTMLAudioElement | null,
+    /** While the expressive voices are still downloading, the device's voice reads instead. */
+    private readonly studio: { ready: () => boolean; warm: () => void },
+    options: { startAt: number; speed: number; provider: Provider },
+  ) {
+    this.timeline = buildTimeline(segments);
+    this.lang = textLanguage(segments.slice(0, 20).map((s) => s.text).join(" "));
+    this.state = {
+      status: "idle",
+      ...locate(this.timeline, options.startAt),
+      speed: options.speed,
+      provider: options.provider,
+      notice: null,
+    };
+  }
+
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => void this.listeners.delete(fn);
+  };
+  getState = () => this.state;
+
+  private set(patch: Partial<PlayerState>) {
+    this.state = { ...this.state, ...patch };
+    this.listeners.forEach((fn) => fn());
+  }
+
+  get seconds() {
+    const { index, fraction, status } = this.state;
+    if (status === "ended") return this.timeline.total;
+    return (this.timeline.starts[index] ?? 0) + (this.timeline.speech[index] ?? 0) * fraction;
+  }
+
+  play() {
+    if (!this.segments.length) return;
+    if (this.state.status === "ended") this.set({ index: 0, fraction: 0 });
+    if (this.state.provider !== "browser" && !this.unlocked && this.audio) {
+      this.unlocked = true;
+      this.audio.src = SILENCE;
+      this.audio.play().catch(() => {});
+    }
+    this.start();
+  }
+
+  pause() {
+    this.halt();
+    if (this.state.status !== "ended") this.set({ status: "paused" });
+  }
+
+  toggle() {
+    if (this.state.status === "playing" || this.state.status === "loading") this.pause();
+    else this.play();
+  }
+
+  seek(seconds: number) {
+    this.moveTo(locate(this.timeline, seconds));
+  }
+
+  skip(delta: number) {
+    this.seek(this.seconds + delta);
+  }
+
+  jumpTo(index: number, andPlay = false) {
+    if (andPlay && this.state.status !== "playing") {
+      this.set({ index, fraction: 0, status: "paused" });
+      this.play();
+    } else this.moveTo({ index, fraction: 0 });
+  }
+
+  setSpeed(speed: number) {
+    this.set({ speed });
+    if (this.state.provider !== "browser" && this.audio) this.audio.playbackRate = speed;
+    // System voices cannot change speed mid-sentence, so carry on from the current word.
+    else if (this.active) this.start();
+  }
+
+  /** Gets the first line ready before play is pressed. Only for voices that cost nothing. */
+  prepare() {
+    if (this.state.provider === "studio" && this.studio.ready() && !this.active) this.clip(this.state.index).catch(() => {});
+  }
+
+  /** Swaps in better labels for the same lines, without interrupting the one being read. */
+  relabel(segments: Segment[]) {
+    if (segments.length !== this.segments.length) return;
+    this.segments = segments;
+    this.timeline = buildTimeline(segments);
+    // Lines about to be heard stay as they are, so there is no gap; later ones are made again.
+    const keep = this.state.index + (this.active ? 2 : -1);
+    for (const [key, clip] of this.clips) {
+      if (key <= keep) continue;
+      this.clips.delete(key);
+      clip.then(URL.revokeObjectURL, () => {});
+    }
+    this.set({});
+    this.prepare();
+  }
+
+  /** Changes the voices, also halfway through a line. Same provider again = remake the clips. */
+  setProvider(provider: Provider) {
+    const wasActive = this.active;
+    this.halt();
+    this.dropClips();
+    this.set({ provider, notice: null, ...(wasActive ? { status: "loading" as const } : {}) });
+    if (wasActive) this.play();
+  }
+
+  dismissNotice() {
+    this.set({ notice: null });
+  }
+
+  destroy() {
+    this.halt();
+    this.listeners.clear();
+    this.dropClips();
+  }
+
+  private dropClips() {
+    this.clips.forEach((p) => p.then(URL.revokeObjectURL, () => {}));
+    this.clips.clear();
+  }
+
+  private get active() {
+    return this.state.status === "playing" || this.state.status === "loading";
+  }
+
+  private moveTo(at: { index: number; fraction: number }) {
+    const wasActive = this.active;
+    this.halt();
+    this.set({ ...at, status: wasActive ? "loading" : "paused" });
+    if (wasActive) this.start();
+  }
+
+  private halt() {
+    this.run++;
+    clearTimeout(this.timer);
+    clearInterval(this.ticker);
+    this.audio?.pause();
+    if (this.utterance) {
+      this.utterance = null;
+      speechSynthesis.cancel();
+    }
+  }
+
+  private start() {
+    this.halt();
+    const run = this.run;
+    const downloading = this.state.provider === "studio" && !this.studio.ready();
+    if (downloading) this.studio.warm();
+    if (this.state.provider !== "browser" && !downloading) void this.playClip(run);
+    else this.speak(run);
+  }
+
+  private next(run: number) {
+    if (run !== this.run) return;
+    clearInterval(this.ticker);
+    this.utterance = null;
+    this.set({ fraction: 1 });
+    const { index, speed } = this.state;
+    this.timer = setTimeout(() => {
+      if (run !== this.run) return;
+      if (index + 1 >= this.segments.length) {
+        this.halt();
+        this.set({ status: "ended" });
+        this.onEnded();
+        return;
+      }
+      this.set({ index: index + 1, fraction: 0 });
+      this.start();
+    }, this.segments[index].pauseAfterMs / speed);
+  }
+
+  // ---- Audio clips
+
+  private clip(index: number, urgent = false) {
+    let clip = this.clips.get(index);
+    if (!clip) {
+      const made = this.sources[this.state.provider as Exclude<Provider, "browser">](index, urgent).then(URL.createObjectURL);
+      clip = made;
+      this.clips.set(index, made);
+      made.catch(() => this.clips.get(index) === made && this.clips.delete(index));
+      // Keep a small window in memory; older clips stay in the browser's HTTP cache.
+      for (const [key, old] of this.clips) {
+        if (this.clips.size <= 12) break;
+        if (key === index || key === this.state.index) continue;
+        this.clips.delete(key);
+        old.then(URL.revokeObjectURL, () => {});
+      }
+    }
+    return clip;
+  }
+
+  private async playClip(run: number) {
+    const audio = this.audio!;
+    const { index, fraction } = this.state;
+    if (!this.clips.has(index)) this.set({ status: "loading" });
+    try {
+      const url = await this.clip(index, true);
+      if (run !== this.run) return;
+      audio.onended = () => this.next(run);
+      audio.ontimeupdate = () => {
+        if (run === this.run && audio.duration) this.set({ fraction: Math.min(1, audio.currentTime / audio.duration) });
+      };
+      audio.onerror = null;
+      audio.src = url;
+      if (fraction > 0) {
+        await new Promise<void>((resolve, reject) => {
+          audio.onloadedmetadata = () => resolve();
+          audio.onerror = () => reject(new Error("The clip could not be played."));
+        });
+        if (run !== this.run) return;
+        audio.currentTime = audio.duration * fraction;
+      }
+      audio.playbackRate = this.state.speed;
+      await audio.play();
+      if (run !== this.run) return;
+      this.set({ status: "playing" });
+      // The expressive voices are made on this device, so stay a few lines ahead.
+      const ahead = this.state.provider === "studio" ? 4 : 1;
+      for (let k = index + 1; k <= index + ahead && k < this.segments.length; k++) this.clip(k).catch(() => {});
+    } catch (err) {
+      if (run !== this.run) return;
+      if (err instanceof DOMException && err.name === "NotAllowedError") {
+        this.set({ status: "paused", notice: "Your browser wants a tap first. Press play." });
+        return;
+      }
+      const why = err instanceof Error ? err.message : "The voice service did not answer.";
+      this.set({ provider: "browser", notice: `${why} Carrying on with your device's voices.` });
+      this.start();
+    }
+  }
+
+  // ---- Browser voices
+
+  private speak(run: number, retried = false) {
+    if (typeof speechSynthesis === "undefined") {
+      this.set({ status: "paused", notice: "This browser cannot speak. Try Chrome, Edge or Safari." });
+      return;
+    }
+    const { index, fraction, speed } = this.state;
+    const segment = this.segments[index];
+    const text = segment.text;
+    // Resume at the start of a word.
+    let offset = Math.floor(text.length * fraction);
+    if (offset > 0) offset = Math.max(0, text.lastIndexOf(" ", offset) + 1);
+
+    const begin = () => {
+      if (run !== this.run) return;
+      const { voice, pitch } = pickVoices(speechSynthesis.getVoices(), this.lang)[segment.pov];
+      const u = new SpeechSynthesisUtterance(text.slice(offset));
+      if (voice) u.voice = voice;
+      u.lang = voice?.lang ?? this.lang;
+      u.pitch = pitch;
+      u.rate = Math.min(3, segment.rate * speed);
+
+      const from = offset / text.length;
+      let startedAt = 0;
+      let hasBoundaries = false;
+      u.onstart = () => {
+        if (run !== this.run) return;
+        clearTimeout(this.timer);
+        startedAt = performance.now();
+        this.set({ status: "playing" });
+        const expected = this.timeline.speech[index] / speed;
+        this.ticker = setInterval(() => {
+          // Some voices never report words, so estimate until one does.
+          if (hasBoundaries || run !== this.run) return;
+          const guess = from + (performance.now() - startedAt) / 1000 / expected;
+          this.set({ fraction: Math.min(0.97, guess) });
+        }, 250);
+      };
+      u.onboundary = (e) => {
+        if (run !== this.run) return;
+        hasBoundaries = true;
+        this.set({ fraction: Math.min(0.99, (offset + e.charIndex) / text.length) });
+      };
+      u.onend = () => this.next(run);
+      u.onerror = () => fail();
+      const fail = () => {
+        if (run !== this.run) return;
+        this.halt();
+        if (!retried) this.speak(this.run, true);
+        else this.set({ status: "paused", notice: "Your device's voice did not start. Check that a system voice is installed, then press play." });
+      };
+      this.utterance = u;
+      speechSynthesis.speak(u);
+      speechSynthesis.resume(); // Chrome can be left paused after a tab switch
+      this.timer = setTimeout(fail, 6000);
+    };
+
+    if (this.state.status !== "playing") this.set({ status: "loading" });
+    // Chrome swallows a speak() that follows cancel() too closely.
+    if (speechSynthesis.speaking || speechSynthesis.pending) this.timer = setTimeout(begin, 80);
+    else if (!speechSynthesis.getVoices().length && !retried) this.timer = setTimeout(begin, 500);
+    else begin();
+  }
+}

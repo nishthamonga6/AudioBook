@@ -1,0 +1,64 @@
+export const POVS = ["male", "female", "narrator"] as const;
+export const MOODS = ["neutral", "romantic", "dramatic", "sensual", "suspense"] as const;
+export type Pov = (typeof POVS)[number];
+export type Mood = (typeof MOODS)[number];
+export type FileType = "pdf" | "docx" | "csv" | "xlsx";
+/** Who tells the chapter: the gender of a first-person storyteller, or "none" for an outside narrator. */
+export type Teller = "male" | "female" | "none";
+/** Background music: one track per mood, plus two that a mood alone cannot tell apart. */
+export type Score = Mood | "action" | "sad";
+export type AnalysisSource = "llm" | "rules";
+
+export interface Segment {
+  text: string;
+  pov: Pov;
+  mood: Mood;
+  /** Speaking rate, 0.8 to 1.15. */
+  rate: number;
+  pauseAfterMs: number;
+  /** Which paragraph of the chapter this belongs to, so the reader can lay it out. */
+  paragraph: number;
+}
+
+export interface ParsedChapter {
+  title: string;
+  text: string;
+}
+
+export type BookStatus = "new" | "listening" | "finished";
+
+export interface ShelfBook {
+  id: string;
+  title: string;
+  fileType: FileType;
+  moodTags: Mood[];
+  totalChapters: number;
+  completedChapters: number;
+  progress: number;
+  status: BookStatus;
+  createdAt: string;
+}
+
+export interface ChapterMeta {
+  id: string;
+  chapterNumber: number;
+  title: string;
+  isCompleted: boolean;
+  minutes: number;
+}
+
+export interface ChapterData {
+  id: string;
+  rawText: string;
+  lastPositionSeconds: number;
+  segments: Segment[];
+  /** Background music for each segment. */
+  score: Score[];
+  blocked: boolean;
+  source: AnalysisSource | null;
+  /** Changes on every new analysis, so cached audio is never stale. */
+  version: string;
+  notice?: string;
+  /** The AI version is not made yet; these labels come from the word rules. */
+  pending?: boolean;
+}

@@ -1,0 +1,59 @@
+import type { Metadata } from "next";
+import { isValidObjectId } from "mongoose";
+import { notFound } from "next/navigation";
+import { Reader } from "@/components/Reader";
+import { requireSession } from "@/lib/auth";
+import { connectDb } from "@/lib/db";
+import { minutesFor } from "@/lib/timeline";
+import { hasElevenLabs } from "@/lib/tts/elevenlabs";
+import type { ChapterMeta } from "@/lib/types";
+import { Book } from "@/models/Book";
+import { Chapter } from "@/models/Chapter";
+
+interface Props {
+  params: Promise<{ "book-id": string }>;
+  searchParams: Promise<{ chapter?: string }>;
+}
+
+async function findBook(props: Props) {
+  const { userId } = await requireSession();
+  const id = (await props.params)["book-id"];
+  await connectDb();
+  return isValidObjectId(id) ? Book.findOne({ _id: id, userId }).lean() : null;
+}
+
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  return { title: (await findBook(props))?.title ?? "Not found" };
+}
+
+export default async function ReaderPage(props: Props) {
+  const book = await findBook(props);
+  if (!book) notFound();
+  const rows = await Chapter.find({ bookId: book._id })
+    .select("chapterNumber title isCompleted wordCount lastPositionSeconds")
+    .sort({ chapterNumber: 1 })
+    .lean();
+  if (!rows.length) notFound();
+
+  const wanted = Number((await props.searchParams).chapter);
+  const start =
+    rows.find((c) => c.chapterNumber === wanted) ??
+    rows.find((c) => !c.isCompleted && c.lastPositionSeconds > 0) ??
+    rows.find((c) => !c.isCompleted) ??
+    rows[0];
+  const chapters: ChapterMeta[] = rows.map((c) => ({
+    id: c._id.toString(),
+    chapterNumber: c.chapterNumber,
+    title: c.title,
+    isCompleted: c.isCompleted,
+    minutes: minutesFor(c.wordCount),
+  }));
+  return (
+    <Reader
+      title={book.title}
+      chapters={chapters}
+      startId={start._id.toString()}
+      provider={hasElevenLabs() ? "elevenlabs" : "browser"}
+    />
+  );
+}

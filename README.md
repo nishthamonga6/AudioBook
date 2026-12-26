@@ -1,0 +1,85 @@
+# VoxBook
+
+Upload a PDF, Word file or spreadsheet and listen to it as an audiobook, with different voices for the narrator, female and male speakers, paced by the mood of each scene.
+
+Next.js (App Router), TypeScript, Tailwind CSS, MongoDB with Mongoose. No other backend.
+
+## Run it on your computer
+
+You need Node.js 22.3 or newer and a MongoDB database (installed locally, or a free one at mongodb.com/atlas).
+
+1. `npm install`
+2. `cp .env.example .env.local`, then fill in the two required values (skip this if `.env.local` is already there):
+   - `MONGODB_URI`: the example value works for a local MongoDB
+   - `JWT_SECRET`: run `openssl rand -base64 48` and paste the result
+3. `npm run dev`
+4. Open http://localhost:3000, sign up and upload a file.
+
+The app works without any AI keys. Each key you add makes it better:
+
+| Key | Without it | With it |
+| --- | --- | --- |
+| `GEMINI_API_KEY` or `OPENAI_API_KEY` | Word rules guess the speaker and mood | An AI reads the scene. Chapters done by rules are upgraded the next time you open them |
+| `ELEVENLABS_API_KEY` | Free expressive voices made on your computer (Kokoro), or basic device voices where that is not possible | ElevenLabs studio voices. If credits run out mid-chapter, the browser voices take over |
+
+Restart the server after changing `.env.local`. With an AI or ElevenLabs key set, the text of your chapters is sent to that company.
+
+## Put it online with Vercel
+
+1. Create a free cluster on MongoDB Atlas. Make a database user, and under Network Access allow `0.0.0.0/0` (Vercel has no fixed address, so use a strong password).
+2. Push this folder to a GitHub repository. `.env.local` is ignored by git; keep it that way.
+3. On vercel.com choose Add New, Project, and import the repository. The default settings are right.
+4. Under Environment Variables add `MONGODB_URI` (the Atlas address, ending in `/voxbook`), a new `JWT_SECRET`, and any AI keys.
+5. Deploy.
+
+Vercel does not accept uploads over 4.5 MB, so the limit there is 4 MB. Locally it is 25 MB.
+
+## Voices and feeling
+
+The player's Voices menu has up to three choices: **Expressive** (free, needs a computer with WebGPU, such as a recent Chrome or Edge; a 325 MB download the first time), **ElevenLabs** (with a key) and **Basic** (the device's own voice). Expressive lines are directed one by one: the mood and words like "she whispered" change the delivery, loudness and speed. Under Ambience, **Match the scene** plays quiet music for the current mood.
+
+The Kokoro library is copied from `node_modules/kokoro-js/dist/kokoro.web.js` to `public/vendor`. If `public/models/kokoro.onnx` exists (it is on this computer, but not in git because of its size), the voices need no download at all. Otherwise the browser fetches the model from Hugging Face once, and the basic voice reads until it is there.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Development server |
+| `npm run build` and `npm start` | Production build and server |
+| `npm test` | Tests for file parsing and scene detection |
+| `npm run typecheck` | TypeScript check |
+| `npm run ambient` | Rebuilds the ambient sounds and mood music |
+
+## Folders
+
+```
+app/
+  auth/                    log in and sign up
+  upload/                  drag and drop upload
+  library/                 bookshelf
+  library/[book-id]/       reader and player
+  api/auth/                signup, login, logout
+  api/upload/              file in, chapters saved
+  api/books/[bookId]/      delete a book
+  api/chapters/[chapterId]/  save position and completion
+  api/analyze-chapter/     scene detection
+  api/synthesize/          ElevenLabs audio for one segment
+components/                interface parts
+lib/
+  parsers/                 PDF, DOCX, CSV and XLSX to chapters
+  analysis/                splitting, word rules, Gemini and OpenAI
+  tts/                     ElevenLabs voices and mood settings
+  player/                  playback engine and browser voices
+  auth, session, db, ...   shared helpers
+models/                    User, Book, Chapter, RateLimit
+proxy.ts                   sends signed-out visitors to /auth
+public/ambient/            sound loops
+tests/
+```
+
+## Good to know
+
+- The AI only labels numbered pieces of text (speaker, mood, rate, pause). It never rewrites the book.
+- A chapter that mixes sexual content with someone under 18 is not narrated. The check is cautious and can sometimes stop a harmless chapter.
+- `xlsx` is installed from the SheetJS site, because the copy on npm is old and has known security problems.
+- Scanned PDFs contain pictures, not text, so they cannot be read.
