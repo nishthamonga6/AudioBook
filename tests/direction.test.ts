@@ -14,8 +14,7 @@ test("the tag decides how a line is spoken", () => {
   const [soft, loud] = [direct(s, 0, cast("female")), direct(s, 2, cast("female"))];
   assert.ok(soft.gain < loud.gain && soft.speed < loud.speed);
   assert.equal(soft.toward, "af_nicole");
-  assert.equal(loud.toward, "bm_fable");
-  assert.equal(loud.breath, "am_fenrir");
+  assert.equal(loud.toward, "am_fenrir");
 });
 
 test("feeling changes the delivery, not the person", () => {

@@ -29,7 +29,7 @@ export type ManVoice = "manly" | "husky" | "smooth" | "deep";
 /** The choices under "His voice". */
 export const MEN: Record<ManVoice, { name: string; voice: string; /** How much of the storyteller's melody he borrows. */ lively?: number; sound?: Sound }> = {
   // Naturally low, so it hardly needs shaping. Too much of the lively melody made him sound girlish.
-  manly: { name: "Deep and manly", voice: "am_onyx", lively: 0.45, sound: { pitch: 0.97, bass: 1.5 } },
+  manly: { name: "Deep and manly", voice: "am_onyx", lively: 0.35, sound: { pitch: 0.97, bass: 1.5 } },
   husky: { name: "Husky", voice: "am_liam", lively: 0.6, sound: { pitch: 0.97, bass: 1 } },
   smooth: { name: "Smooth", voice: "am_fenrir" },
   deep: { name: "Extra deep", voice: "am_michael", sound: { pitch: 0.86, bass: 3 } },
@@ -81,7 +81,8 @@ interface Feeling {
   pace?: Record<"female" | "male", number>;
 }
 // The livelier melody makes the female voices speak faster, so they are slowed down more.
-// Fable, a storyteller's voice, rises and falls far more than the younger men do. They borrow that
+// Fenrir rises and falls more than the other men do, and is American like them: a British voice here
+// (Fable, before) gives them all a British accent. They borrow that
 // melody (not his sound), more of it the stronger the scene.
 const LIVELY: Record<Mood, number> = { neutral: 0.7, romantic: 0.95, sensual: 0.75, suspense: 0.6, dramatic: 1.15 };
 const LOVE_PACE = { female: 0.8, male: 0.86 };
@@ -134,7 +135,7 @@ export function direct(segments: Segment[], index: number, { narrator, man }: Ca
   let breath: string | undefined;
   if (him?.lively) {
     breath = toward === voice ? undefined : toward;
-    toward = "bm_fable";
+    toward = "am_fenrir";
     delivery = LIVELY[s.mood] * him.lively * (manner === "soft" ? 0.6 : 1);
     if (!breath) timbre = 0;
   }
