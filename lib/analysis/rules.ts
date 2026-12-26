@@ -20,7 +20,7 @@ const MOOD_WORDS: Record<Exclude<Mood, "neutral">, RegExp> = {
 const PRIORITY = ["sensual", "romantic", "dramatic", "suspense"] as const;
 
 /** Raise this when the rules change, so chapters done by older rules are done again. */
-export const RULES_VERSION = 5;
+export const RULES_VERSION = 6;
 
 export const PACE: Record<Mood, { rate: number; pause: number }> = {
   neutral: { rate: 1, pause: 220 },
@@ -150,7 +150,8 @@ const LOOKING_BACK = /^[- ](?:self|brain|mind|memory)/i;
 const NEAR = 300;
 
 /**
- * True when a sexual scene appears to involve someone under 18; such a chapter is never narrated.
+ * True when a sexual scene appears to involve someone under 18. Such a chapter is not narrated unless a
+ * careful AI read of all of it finds a false alarm.
  * Adult scenes pass, including in books where children appear elsewhere in the plot.
  */
 export function sexualisesMinors(text: string) {

@@ -1,5 +1,5 @@
 import { MOODS, POVS, type AnalysisSource, type Mood, type Segment, type Teller } from "../types";
-import { analyzeWithLlm, llmProvider, ProhibitedContent, type Label } from "./llm";
+import { analyzeWithLlm, clearedByReview, llmProvider, ProhibitedContent, type Label } from "./llm";
 import { analyzeWithRules, sexualisesMinors } from "./rules";
 import { toUnits } from "./units";
 
@@ -39,9 +39,14 @@ export function analyzeByRules(rawText: string): Analysis {
 
 export async function analyzeChapter(rawText: string, teller?: Teller | null): Promise<Analysis> {
   const rough = analyzeByRules(rawText);
-  if (rough.blocked || !llmProvider()) return rough;
+  if (!llmProvider()) return rough;
+  // Words alone cannot tell a scene from a mention, a rescue or a bystander, so a careful read decides.
+  if (rough.blocked) {
+    const { cleared, answered } = await clearedByReview(rawText);
+    if (!cleared) return { ...blocked, source: answered ? "llm" : "rules" };
+  }
   const units = toUnits(rawText);
-  const base = rough.segments;
+  const base = analyzeWithRules(units);
   try {
     const answer = await analyzeWithLlm(units, teller);
     if (answer.minorInSexualContent) return { ...blocked, source: "llm" };
@@ -49,6 +54,8 @@ export async function analyzeChapter(rawText: string, teller?: Teller | null): P
   } catch (err) {
     if (err instanceof ProhibitedContent) return { ...blocked, source: "llm" };
     console.error(err);
+    // The second check, piece by piece, did not happen: keep it blocked until it has.
+    if (rough.blocked) return blocked;
     return {
       segments: base,
       source: "rules",
