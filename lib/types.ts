@@ -41,11 +41,23 @@ export interface ShelfBook {
   createdAt: string;
 }
 
+/** A chapter's recording, made on a computer and played the same everywhere. */
+export interface ChapterAudio {
+  make: string;
+  pieces: number;
+  size: number;
+  seconds: number;
+  /** When each line starts, in seconds. */
+  cues: number[];
+}
+
 export interface ChapterMeta {
   id: string;
   chapterNumber: number;
   title: string;
   isCompleted: boolean;
+  /** There is a recording to play on any device. */
+  recorded: boolean;
   minutes: number;
 }
 
@@ -57,6 +69,7 @@ export interface ChapterData {
   /** Background music for each segment. */
   score: Score[];
   blocked: boolean;
+  audio: ChapterAudio | null;
   source: AnalysisSource | null;
   /** Changes on every new analysis, so cached audio is never stale. */
   version: string;

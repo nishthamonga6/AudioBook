@@ -7,6 +7,7 @@ import { usePopover } from "./usePopover";
 const NAMES: Record<Provider, [string, string]> = {
   elevenlabs: ["ElevenLabs", "Studio actors, uses your credits"],
   studio: ["Expressive", "Free, made on this device"],
+  recording: ["Recorded", "Made on your computer, the same on every device"],
   browser: ["Basic", "Your device's built-in voice"],
 };
 

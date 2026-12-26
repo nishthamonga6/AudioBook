@@ -6,11 +6,13 @@ import { api } from "@/lib/api";
 import { direct, MEN, withScenePauses, type Cast } from "@/lib/player/direction";
 import { spokenText } from "@/lib/player/heat";
 import { NarrationEngine, type PlayerState, type Provider } from "@/lib/player/engine";
+import { loadRecording } from "@/lib/player/recording";
 import { studioClip, studioReady, studioSupported, warmStudio } from "@/lib/player/studio";
 import type { ChapterData, ChapterMeta, Score, Segment } from "@/lib/types";
 import { Cover } from "./Cover";
 import { MOOD_COLOR } from "./mood";
 import { Player } from "./Player";
+import { Recording } from "./Recording";
 
 interface Props {
   title: string;
@@ -81,6 +83,8 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
   const sample = useRef<HTMLAudioElement | null>(null);
   const [voices, setVoices] = useState<Provider[] | null>(null); // null while checking the device
   const scrolledAt = useRef(0);
+  const [handheld, setHandheld] = useState(false);
+  const useTape = useRef(false); // phones and tablets play recordings where there are any
 
   const position = chapters.findIndex((c) => c.id === currentId);
   const chapter = chapters[position];
@@ -98,6 +102,9 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
     let live = true;
     studioSupported().then((studio) => {
       if (!live) return;
+      // An iPad says it is a Mac, but only one of them has a touch screen.
+      useTape.current = navigator.maxTouchPoints > 1;
+      setHandheld(useTape.current);
       const list: Provider[] = [...(provider === "elevenlabs" ? (["elevenlabs"] as const) : []), ...(studio ? (["studio"] as const) : []), "browser"];
       const saved = localStorage.getItem("voxbook-voice") as Provider | null;
       prefs.current.provider = saved && list.includes(saved) ? saved : list[0];
@@ -114,7 +121,8 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
   }, [provider]);
 
   const chooseVoices = useCallback((p: Provider) => {
-    localStorage.setItem("voxbook-voice", p);
+    useTape.current = p === "recording";
+    if (p !== "recording") localStorage.setItem("voxbook-voice", p);
     engine?.setProvider(p);
   }, [engine]);
   const chooseCast = useCallback((change: Partial<Cast>) => {
@@ -189,6 +197,8 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
     });
   }, []);
 
+  const setRecorded = useCallback((id: string, recorded: boolean) => setChapters((list) => list.map((c) => (c.id === id ? { ...c, recorded } : c))), []);
+
   // One engine per chapter, plus saving the position while it plays.
   useEffect(() => {
     if (!voices || !data || data.blocked || !data.segments.length) return;
@@ -205,7 +215,8 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
       },
       audio.current,
       { ready: studioReady, warm: () => void warmStudio() },
-      { startAt: data.lastPositionSeconds, ...prefs.current },
+      data.audio && { audio: data.audio, load: () => loadRecording(data.id, data.audio!) },
+      { startAt: data.lastPositionSeconds, ...prefs.current, ...(data.audio && useTape.current ? { provider: "recording" as const } : {}) },
     );
     let saved = Math.round(e.seconds);
     const save = () => {
@@ -221,7 +232,7 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
     };
     let last = e.state.status;
     const unsubscribe = e.subscribe(() => {
-      prefs.current = { speed: e.state.speed, provider: e.state.provider };
+      prefs.current = { speed: e.state.speed, provider: e.state.provider === "recording" ? prefs.current.provider : e.state.provider };
       if (e.state.status !== last) {
         last = e.state.status;
         if (last === "paused") save();
@@ -319,7 +330,7 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
                   </button>
                   <button onClick={() => open(c.id, false)} aria-current={here ? "true" : undefined} className={`group min-w-0 flex-1 py-2 text-left text-sm leading-snug ${here ? "text-paper" : "text-soft hover:text-paper"}`}>
                     <span className="ul" aria-current={here ? "page" : undefined}>{c.title}</span>
-                    <span className="mt-0.5 block text-xs text-soft">{c.minutes} min</span>
+                    <span className="mt-0.5 block text-xs text-soft">{c.minutes} min{c.recorded && " · on all devices"}</span>
                   </button>
                 </li>
               );
@@ -338,6 +349,9 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
           <p className="mb-8 mt-2 text-sm text-soft">
             Chapter {position + 1} of {chapters.length} · about {chapter.minutes} min
           </p>
+          {voices && data && !data.blocked && (
+            <Recording chapter={chapter} chapters={chapters} canMake={voices.includes("studio")} handheld={handheld} cast={cast} onChange={setRecorded} />
+          )}
           {error && (
             <p role="alert" className="mb-6 text-sm text-romantic">
               {error} {!data && <button onClick={() => setAttempt((n) => n + 1)} className="ul ml-2 text-paper">Try again</button>}
@@ -369,7 +383,7 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
         segment={segment}
         tone={tone}
         score={score[state.index] ?? "neutral"}
-        voices={voices ?? []}
+        voices={[...(data?.audio ? (["recording"] as const) : []), ...(voices ?? [])]}
         cast={cast}
         onVoices={chooseVoices}
         onCast={chooseCast}

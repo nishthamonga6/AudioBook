@@ -29,6 +29,11 @@ const chapterSchema = new Schema({
   rulesVersion: { type: Number },
   teller: { type: String, enum: ["male", "female", "none"] },
   tellerGroup: { type: String }, // chapters told by the same person share this
+  /** The finished recording, whose parts are in AudioPiece. */
+  audio: {
+    type: new Schema({ make: String, pieces: Number, size: Number, seconds: Number, cues: [Number] }, { _id: false }),
+    default: undefined,
+  },
   narrationBlocked: { type: Boolean, default: false },
 });
 chapterSchema.index({ bookId: 1, chapterNumber: 1 }, { unique: true });

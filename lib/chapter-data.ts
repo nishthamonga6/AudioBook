@@ -1,6 +1,6 @@
 import { perform, scoreScenes } from "./analysis/scenes";
 import { guessTeller } from "./analysis/teller";
-import type { AnalysisSource, ChapterData, Segment, Teller } from "./types";
+import type { AnalysisSource, ChapterAudio, ChapterData, Segment, Teller } from "./types";
 
 interface Source {
   _id: { toString(): string };
@@ -11,6 +11,7 @@ interface Source {
   analyzedAt?: Date | null;
   narrationBlocked: boolean;
   teller?: Teller | null;
+  audio?: { [K in keyof ChapterAudio]?: ChapterAudio[K] | null } | null;
 }
 
 export function toChapterData(c: Source): ChapterData {
@@ -31,6 +32,8 @@ export function toChapterData(c: Source): ChapterData {
     segments: perform(plain, teller),
     score: scoreScenes(plain),
     blocked: c.narrationBlocked,
+    // Lines are numbered, so a recording only fits while the text is cut the same way.
+    audio: !c.narrationBlocked && c.audio?.make && c.audio.cues?.length === plain.length ? (c.audio as ChapterAudio) : null,
     source: c.analysisSource ?? null,
     version: String(c.analyzedAt?.getTime() ?? 0),
   };

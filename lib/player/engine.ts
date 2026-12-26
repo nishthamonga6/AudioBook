@@ -1,8 +1,15 @@
 import { buildTimeline, locate, type Timeline } from "../timeline";
-import type { Segment } from "../types";
+import type { ChapterAudio, Segment } from "../types";
+import { lineAt, timeOf } from "./recording";
 import { pickVoices, textLanguage } from "./voices";
 
-export type Provider = "elevenlabs" | "studio" | "browser";
+/** "recording" is the chapter as one file, made earlier on a computer. */
+export type Provider = "elevenlabs" | "studio" | "recording" | "browser";
+type ClipProvider = "elevenlabs" | "studio";
+export interface Tape {
+  audio: ChapterAudio;
+  load: () => Promise<Blob>;
+}
 /** Makes or fetches the audio for one segment. Urgent means the listener is waiting for it. */
 export type ClipSource = (index: number, urgent: boolean) => Promise<Blob>;
 export interface PlayerState {
@@ -32,15 +39,17 @@ export class NarrationEngine {
   private clips = new Map<number, Promise<string>>();
   private basic = false; // reading with the device's voice until the expressive ones are here
   private utterance: SpeechSynthesisUtterance | null = null; // Chrome drops events if this is collected
+  private tapeUrl: Promise<string> | null = null;
   private unlocked = false;
   private readonly lang: string;
 
   constructor(
     private segments: Segment[],
-    private readonly sources: Record<Exclude<Provider, "browser">, ClipSource>,
+    private readonly sources: Record<ClipProvider, ClipSource>,
     private readonly audio: HTMLAudioElement | null,
     /** While the expressive voices are still downloading, the device's voice reads instead. */
     private readonly studio: { ready: () => boolean; warm: () => void },
+    private readonly tape: Tape | null,
     options: { startAt: number; speed: number; provider: Provider },
   ) {
     this.timeline = buildTimeline(segments);
@@ -153,6 +162,7 @@ export class NarrationEngine {
     this.halt();
     this.listeners.clear();
     this.dropClips();
+    this.tapeUrl?.then(URL.revokeObjectURL, () => {});
   }
 
   private dropClips() {
@@ -189,7 +199,8 @@ export class NarrationEngine {
     const waiting = this.state.provider === "studio" && (this.basic || !this.studio.ready());
     if (waiting && !this.basic) this.studio.warm();
     this.basic = waiting;
-    if (this.state.provider !== "browser" && !waiting) void this.playClip(run);
+    if (this.state.provider === "recording" && this.tape) void this.playTape(run, this.tape);
+    else if (this.state.provider !== "browser" && !waiting) void this.playClip(run);
     else this.speak(run);
   }
 
@@ -217,7 +228,7 @@ export class NarrationEngine {
   private clip(index: number, urgent = false) {
     let clip = this.clips.get(index);
     if (!clip) {
-      const made = this.sources[this.state.provider as Exclude<Provider, "browser">](index, urgent).then(URL.createObjectURL);
+      const made = this.sources[this.state.provider as ClipProvider](index, urgent).then(URL.createObjectURL);
       clip = made;
       this.clips.set(index, made);
       made.catch(() => this.clips.get(index) === made && this.clips.delete(index));
@@ -230,6 +241,47 @@ export class NarrationEngine {
       }
     }
     return clip;
+  }
+
+  /** One file for the whole chapter, pauses included, so it also plays on with the screen locked. */
+  private async playTape(run: number, tape: Tape) {
+    const audio = this.audio!;
+    if (this.state.status !== "playing") this.set({ status: "loading" });
+    try {
+      const loading = (this.tapeUrl ??= tape.load().then(URL.createObjectURL));
+      loading.catch(() => this.tapeUrl === loading && (this.tapeUrl = null)); // the next press of play tries again
+      const url = await loading;
+      if (run !== this.run) return;
+      if (audio.src !== url) {
+        await new Promise<void>((resolve, reject) => {
+          audio.onloadedmetadata = () => resolve();
+          audio.onerror = () => reject(new Error("The recording could not be played."));
+          audio.ontimeupdate = audio.onended = null;
+          audio.src = url;
+          audio.load();
+        });
+        if (run !== this.run) return;
+      }
+      audio.onerror = null;
+      audio.currentTime = timeOf(tape.audio, this.segments, this.state.index, this.state.fraction);
+      audio.ontimeupdate = () => {
+        if (run === this.run) this.set(lineAt(tape.audio, this.segments, audio.currentTime));
+      };
+      audio.onended = () => {
+        if (run !== this.run) return;
+        this.halt();
+        this.set({ status: "ended" });
+        this.onEnded();
+      };
+      audio.playbackRate = this.state.speed;
+      await audio.play();
+      if (run === this.run) this.set({ status: "playing" });
+    } catch (err) {
+      if (run !== this.run) return;
+      const tap = err instanceof DOMException && err.name === "NotAllowedError";
+      // Never swap to another voice here: the listener chose this one.
+      this.set({ status: "paused", notice: tap ? "Your browser wants a tap first. Press play." : `${(err as Error).message} Check your internet and press play again.` });
+    }
   }
 
   private async playClip(run: number) {

@@ -40,6 +40,10 @@ The player's Voices menu has up to three choices: **Expressive** (free, needs a 
 
 The Kokoro library is copied from `node_modules/kokoro-js/dist/kokoro.web.js` to `public/vendor`. If `public/models/kokoro.onnx` exists (it is on this computer, but not in git because of its size), the voices need no download at all. Otherwise the browser fetches the model from Hugging Face once, and the basic voice reads until it is there.
 
+## The same sound on every device
+
+Phones cannot run the expressive voices reliably. On a computer, **Record for all devices** (above each chapter) makes the chapter once and stores it as an MP3 with the chapter (`lib/player/maker.ts`, `lib/player/recording.ts`, `models/AudioPiece.ts`). Phones and tablets play that file. It is about 0.36 MB a minute, and each account can keep 350 MB. The MP3 encoder is lamejs (LGPL-3.0).
+
 ## Commands
 
 | Command | What it does |
