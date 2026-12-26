@@ -365,10 +365,11 @@ export class NarrationEngine {
       // Some listed voices are not really on the device and stay silent: the second try leaves the choice to it.
       if (retried) this.plainVoice = true;
       const voice = this.plainVoice ? null : picked.voice;
-      const { pitch } = picked;
+      // The device then gives everyone one voice, so only the pitch tells a man from a woman.
+      const pitch = this.plainVoice && segment.pov === "male" ? 0.75 : picked.pitch;
       const u = new SpeechSynthesisUtterance(text.slice(offset));
       if (voice) u.voice = voice;
-      u.lang = voice?.lang ?? this.lang;
+      u.lang = voice?.lang ?? (this.lang === "en" ? "en-US" : this.lang); // plain "en" can turn out British
       u.pitch = pitch;
       u.rate = Math.min(3, segment.rate * speed);
 

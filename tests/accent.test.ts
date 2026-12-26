@@ -33,3 +33,16 @@ test("the basic voices are American when the device has any", () => {
 test("a device with only British voices still reads", () => {
   assert.equal(pickVoices(device(["Daniel", "en-GB"], ["Kate", "en-GB"]), "en").male.voice?.name, "Daniel");
 });
+
+test("a phone without an American man never falls back to a British one", () => {
+  const phone = device(["Daniel", "en-GB"], ["Arthur", "en-GB"], ["Rishi", "en-IN"], ["Samantha", "en-US"], ["Reed", "en-GB"]);
+  const v = pickVoices(phone, "en");
+  for (const who of ["male", "female", "narrator"] as const) assert.equal(v[who].voice?.lang, "en-US", who);
+  assert.ok(v.male.pitch < v.female.pitch);
+});
+
+test("a real man's voice is not made deeper", () => {
+  const v = pickVoices(device(["Aaron", "en-US"], ["Samantha", "en-US"], ["Daniel", "en-GB"]), "en");
+  assert.equal(v.male.voice?.name, "Aaron");
+  assert.equal(v.male.pitch, 1);
+});
