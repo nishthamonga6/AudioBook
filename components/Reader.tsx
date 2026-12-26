@@ -248,7 +248,7 @@ export function Reader({ title, chapters: initial, startId, provider }: Props) {
     setEngine(e);
     engineRef.current = e;
     if (autoplay.current) e.play();
-    else if (studioReady()) e.prepare();
+    else if (studioReady() || e.state.provider === "recording") e.prepare();
     else if (prefs.current.provider === "studio") void warmStudio(true).then(() => engineRef.current === e && e.prepare());
     autoplay.current = false;
     return () => {

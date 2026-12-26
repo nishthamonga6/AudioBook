@@ -40,6 +40,8 @@ export class NarrationEngine {
   private basic = false; // reading with the device's voice until the expressive ones are here
   private utterance: SpeechSynthesisUtterance | null = null; // Chrome drops events if this is collected
   private tapeUrl: Promise<string> | null = null;
+  private tapeSrc: string | null = null; // set once the recording is here
+  private plainVoice = false; // the picked voice stayed silent, so the device chooses
   private unlocked = false;
   private readonly lang: string;
 
@@ -84,7 +86,15 @@ export class NarrationEngine {
     if (!this.segments.length) return;
     this.basic = false;
     if (this.state.status === "ended") this.set({ index: 0, fraction: 0 });
-    if (this.state.provider !== "browser" && !this.unlocked && this.audio) {
+    // iPhones mute pages while the ring switch is off, unless they say they play audio.
+    const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = "playback";
+    // They also only let a page speak right after a tap. The voice list can come too late for that, so
+    // an empty line keeps the permission.
+    if (typeof speechSynthesis !== "undefined" && this.state.provider !== "recording" && !speechSynthesis.getVoices().length) {
+      speechSynthesis.speak(new SpeechSynthesisUtterance(" "));
+    }
+    if (this.state.provider !== "browser" && !this.tapeSrc && !this.unlocked && this.audio) {
       this.unlocked = true;
       this.audio.src = SILENCE;
       this.audio.play().catch(() => {});
@@ -126,6 +136,7 @@ export class NarrationEngine {
 
   /** Gets the first line ready before play is pressed. Only for voices that cost nothing. */
   prepare() {
+    if (this.state.provider === "recording" && this.tape) return void this.loadTape(this.tape).catch(() => {});
     if (this.state.provider === "studio" && this.studio.ready() && !this.active) this.clip(this.state.index).catch(() => {});
   }
 
@@ -243,29 +254,30 @@ export class NarrationEngine {
     return clip;
   }
 
+  private loadTape(tape: Tape) {
+    const loading = (this.tapeUrl ??= tape.load().then((blob) => (this.tapeSrc = URL.createObjectURL(blob))));
+    loading.catch(() => this.tapeUrl === loading && (this.tapeUrl = null)); // the next press of play tries again
+    return loading;
+  }
+
   /** One file for the whole chapter, pauses included, so it also plays on with the screen locked. */
   private async playTape(run: number, tape: Tape) {
     const audio = this.audio!;
     if (this.state.status !== "playing") this.set({ status: "loading" });
     try {
-      const loading = (this.tapeUrl ??= tape.load().then(URL.createObjectURL));
-      loading.catch(() => this.tapeUrl === loading && (this.tapeUrl = null)); // the next press of play tries again
-      const url = await loading;
+      const url = this.tapeSrc ?? (await this.loadTape(tape));
       if (run !== this.run) return;
-      if (audio.src !== url) {
-        await new Promise<void>((resolve, reject) => {
-          audio.onloadedmetadata = () => resolve();
-          audio.onerror = () => reject(new Error("The recording could not be played."));
-          audio.ontimeupdate = audio.onended = null;
-          audio.src = url;
-          audio.load();
-        });
+      const from = timeOf(tape.audio, this.segments, this.state.index, this.state.fraction);
+      const fresh = audio.src !== url;
+      let placed = !fresh;
+      const place = () => {
         if (run !== this.run) return;
-      }
+        audio.currentTime = from;
+        placed = true;
+      };
       audio.onerror = null;
-      audio.currentTime = timeOf(tape.audio, this.segments, this.state.index, this.state.fraction);
       audio.ontimeupdate = () => {
-        if (run === this.run) this.set(lineAt(tape.audio, this.segments, audio.currentTime));
+        if (run === this.run && placed) this.set(lineAt(tape.audio, this.segments, audio.currentTime));
       };
       audio.onended = () => {
         if (run !== this.run) return;
@@ -273,12 +285,21 @@ export class NarrationEngine {
         this.set({ status: "ended" });
         this.onEnded();
       };
-      audio.playbackRate = this.state.speed;
-      await audio.play();
+      audio.onloadedmetadata = fresh ? place : null;
+      if (fresh) audio.src = url;
+      else place();
+      // Play at once: an iPhone loads nothing before that, so waiting for the file first would never end.
+      const started = audio.play();
+      audio.playbackRate = audio.defaultPlaybackRate = this.state.speed;
+      await Promise.race([
+        started,
+        new Promise((_, reject) => setTimeout(reject, 15_000, new Error("The recording did not start."))),
+      ]);
       if (run === this.run) this.set({ status: "playing" });
     } catch (err) {
       if (run !== this.run) return;
       const tap = err instanceof DOMException && err.name === "NotAllowedError";
+      this.halt();
       // Never swap to another voice here: the listener chose this one.
       this.set({ status: "paused", notice: tap ? "Your browser wants a tap first. Press play." : `${(err as Error).message} Check your internet and press play again.` });
     }
@@ -340,7 +361,11 @@ export class NarrationEngine {
 
     const begin = () => {
       if (run !== this.run) return;
-      const { voice, pitch } = pickVoices(speechSynthesis.getVoices(), this.lang)[segment.pov];
+      const picked = pickVoices(speechSynthesis.getVoices(), this.lang)[segment.pov];
+      // Some listed voices are not really on the device and stay silent: the second try leaves the choice to it.
+      if (retried) this.plainVoice = true;
+      const voice = this.plainVoice ? null : picked.voice;
+      const { pitch } = picked;
       const u = new SpeechSynthesisUtterance(text.slice(offset));
       if (voice) u.voice = voice;
       u.lang = voice?.lang ?? this.lang;
@@ -379,7 +404,7 @@ export class NarrationEngine {
       this.utterance = u;
       speechSynthesis.speak(u);
       speechSynthesis.resume(); // Chrome can be left paused after a tab switch
-      this.timer = setTimeout(fail, 6000);
+      this.timer = setTimeout(fail, voice?.localService ? 3000 : 6000); // online voices need longer
     };
 
     if (this.state.status !== "playing") this.set({ status: "loading" });

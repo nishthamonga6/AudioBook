@@ -1,5 +1,5 @@
 "use client";
-import { useSyncExternalStore, type CSSProperties } from "react";
+import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { ChevronLeft, ChevronRight, LoaderCircle, Pause, Play, RotateCcw, RotateCw, X } from "lucide-react";
 import type { Cast } from "@/lib/player/direction";
 import type { NarrationEngine, PlayerState, Provider } from "@/lib/player/engine";
@@ -33,6 +33,11 @@ export function Player({ engine, state, segment, tone, score, voices, cast, onVo
   const loaded = useSyncExternalStore(studioProgress.subscribe, studioProgress.get, () => null);
   const waiting = state.provider === "studio" && loaded !== null && state.status !== "idle";
   const playing = state.status === "playing";
+  // Music waits for the first spoken word, then carries on through the short gaps between lines.
+  const [heard, setHeard] = useState(false);
+  useEffect(() => {
+    if (state.status !== "loading") setHeard(state.status === "playing");
+  }, [state.status]);
   const total = engine?.timeline.total ?? 0;
   const at = engine?.seconds ?? 0;
   const icon = "grid size-10 place-items-center text-soft transition-colors hover:text-paper disabled:opacity-35 disabled:hover:text-soft";
@@ -117,7 +122,7 @@ export function Player({ engine, state, segment, tone, score, voices, cast, onVo
             </select>
           </label>
           <VoiceMenu voices={voices} current={state.provider} cast={cast} disabled={off} onVoices={onVoices} onCast={onCast} />
-          <Ambient score={score} playing={playing || state.status === "loading"} />
+          <Ambient score={score} playing={playing || (heard && state.status === "loading")} />
         </div>
       </div>
     </section>
