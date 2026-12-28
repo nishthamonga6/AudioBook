@@ -58,6 +58,12 @@ export function AuthForm() {
             </button>
           </div>
         </div>
+        {signup && (
+          <label className="-mx-3 flex min-h-11 animate-rise items-center gap-3 px-3 text-sm">
+            <input name="adult" type="checkbox" value="yes" required className="size-5 shrink-0 accent-butter" />
+            I am 18 or older
+          </label>
+        )}
         <p role="alert" className="min-h-5 text-sm text-romantic">{error}</p>
         <button disabled={busy} className="cta w-full">{busy ? "One moment…" : signup ? "Create account" : "Log in"}</button>
       </form>

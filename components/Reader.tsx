@@ -86,6 +86,8 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
   const [drawer, setDrawer] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
   const autoplay = useRef(false);
+  const [skipped, setSkipped] = useState<string[]>([]); // chapters passed over because they are not narrated
+  const lastAt = useRef(-1);
   const prefs = useRef({ speed: 1, provider });
   const [cast, setCast] = useState<Cast>({ narrator: "auto", man: "manly" });
   const castRef = useRef(cast);
@@ -104,6 +106,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
 
   const open = useCallback((id: string, play: boolean) => {
     autoplay.current = play;
+    setSkipped([]);
     setDrawer(false);
     setCurrentId(id);
   }, []);
@@ -188,6 +191,15 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
     };
     const analyse = (chapterId: string, quick: boolean) => api<ChapterData>("/api/analyze-chapter", "POST", { chapterId, quick });
     let later: ReturnType<typeof setTimeout> | undefined;
+    const at = initial.findIndex((c) => c.id === currentId);
+    const forward = at > lastAt.current;
+    /** Listening goes on with the next chapter. False when this is the last one. */
+    const passOver = () => {
+      if (!initial[at + 1]) return false;
+      setSkipped((list) => [...list, initial[at].title]);
+      setCurrentId(initial[at + 1].id);
+      return true;
+    };
     (async () => {
       // A saved chapter also opens when the internet is gone.
       const kept = () => savedData(currentId);
@@ -196,6 +208,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
       if (!live) return;
       if (!first) throw new Error("This chapter is no longer saved on this device.");
       if (first.blocked) void removeSaved((c) => c.id === first.id).catch(() => {});
+      if (first.blocked && autoplay.current && forward && passOver()) return;
       show(first);
       setData(first);
       if (saved) return;
@@ -203,7 +216,11 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
         // Listening can start now; the AI's better casting slides in when it is done.
         const better = await analyse(currentId, false).catch(() => null);
         if (!live) return;
-        if (better?.blocked) setData(better);
+        if (better?.blocked) {
+          const { status } = engineRef.current?.state ?? EMPTY;
+          autoplay.current = status === "playing" || status === "loading";
+          if (!autoplay.current || !passOver()) setData(better);
+        }
         else if (better && (better.source === "llm" || better.version !== first.version)) {
           show(better);
           engineRef.current?.relabel(latest.current.lines);
@@ -215,6 +232,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
     })().catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
+      lastAt.current = at;
       clearTimeout(later);
     };
   }, [currentId, attempt, initial, saved, bookId]);
@@ -411,17 +429,17 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
               {error} {!data && <button onClick={() => setAttempt((n) => n + 1)} className="ul tap ml-2 text-paper">Try again</button>}
             </p>
           )}
+          {skipped.length > 0 && <p role="status" className="mb-6 text-sm text-soft">Skipped, because VoxBook does not narrate {skipped.length > 1 ? "them" : "it"}: {skipped.join(", ")}</p>}
           {data?.notice && <p role="status" className="mb-6 text-sm text-soft">{data.notice}</p>}
           {data?.blocked && data.source === "rules" ? (
             <p role="status" className="mb-8 rounded-xl bg-panel p-5 text-sm leading-relaxed">
               VoxBook could not finish checking this chapter, so it is not read out yet. <button onClick={() => setAttempt((n) => n + 1)} className="ul tap ml-1 text-butter">Check again</button>
             </p>
           ) : data?.blocked ? (
-            <>
-              <p role="status" className="mb-8 rounded-xl bg-panel p-5 text-sm leading-relaxed">
-                VoxBook does not narrate this chapter. It seems to mix sexual content with someone under 18. You can move on to another chapter.
-              </p>
-            </>
+            <div role="status" className="mb-8 rounded-xl bg-panel p-5 text-sm leading-relaxed">
+              <p>VoxBook does not narrate this chapter. It seems to mix sexual content with someone under 18.</p>
+              {chapters[position + 1] && <button onClick={() => open(chapters[position + 1].id, false)} className="cta mt-4">Go to the next chapter</button>}
+            </div>
           ) : data ? (
             <div className="animate-rise"><Page segments={lines} active={started ? state.index : -1} onJump={jump} /></div>
           ) : (

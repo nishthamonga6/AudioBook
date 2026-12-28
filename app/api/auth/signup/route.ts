@@ -18,12 +18,13 @@ export function POST(req: Request) {
     if (password.length < 8) throw new HttpError(400, "Use at least 8 characters for your password.");
     // bcrypt ignores everything after 72 bytes, so refuse instead of silently cutting.
     if (Buffer.byteLength(password) > 72) throw new HttpError(400, "That password is too long (72 bytes at most).");
+    if (body.adult !== "yes") throw new HttpError(400, "VoxBook is only for people who are 18 or older.");
     if (!(await allow(`signup:${clientIp(req)}`, 20, 3600))) {
       throw new HttpError(429, "Too many sign-ups from here. Try again in an hour.");
     }
 
     await User.init(); // makes sure the unique email index exists first
-    const user = await User.create({ name, email, passwordHash: await hashPassword(password) }).catch((err) => {
+    const user = await User.create({ name, email, passwordHash: await hashPassword(password), adultConfirmedAt: new Date() }).catch((err) => {
       if (err?.code === 11000) throw new HttpError(409, "That email already has an account. Log in instead.");
       throw err;
     });
