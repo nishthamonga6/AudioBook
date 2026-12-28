@@ -15,6 +15,7 @@ import { showOnLockScreen } from "@/lib/player/lock-screen";
 import { openRecording, removeSaved, savedData, saveProgress } from "@/lib/player/offline";
 import { speaker } from "@/lib/player/speaker";
 import { studioClip, studioReady, studioSupported, warmStudio } from "@/lib/player/studio";
+import { wordAt } from "@/lib/words";
 import type { ChapterData, ChapterMeta, Score, Segment } from "@/lib/types";
 import { Cover } from "./Cover";
 import { INK, MarkSheet } from "./MarkSheet";
@@ -46,8 +47,17 @@ interface Props {
 const EMPTY: PlayerState = { status: "idle", index: 0, fraction: 0, speed: 1, provider: "browser", notice: null };
 const noop = () => () => {};
 
+/** The word under the finger or the mouse. */
+function wordUnder(x: number, y: number) {
+  const doc = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null; caretRangeFromPoint?: (x: number, y: number) => Range | null };
+  const caret = doc.caretPositionFromPoint?.(x, y);
+  const range = caret ? null : doc.caretRangeFromPoint?.(x, y);
+  const [node, offset] = caret ? [caret.offsetNode, caret.offset] : [range?.startContainer, range?.startOffset ?? 0];
+  return node?.nodeType === Node.TEXT_NODE ? wordAt(node.textContent ?? "", offset) : null;
+}
+
 /** Paragraphs of the chapter. Only re-renders when the spoken segment or a mark changes. */
-const Page = memo(function Page({ segments, active, tone, picked, marks, onPick }: { segments: Segment[]; active: number; tone: string; picked: number | null; marks: Map<number, MarkData>; onPick: (i: number) => void }) {
+const Page = memo(function Page({ segments, active, tone, picked, marks, onPick }: { segments: Segment[]; active: number; tone: string; picked: number | null; marks: Map<number, MarkData>; onPick: (i: number, word: string | null) => void }) {
   const paragraphs = useMemo(() => {
     const groups: { key: number; items: { s: Segment; i: number }[] }[] = [];
     segments.forEach((s, i) => {
@@ -74,7 +84,7 @@ const Page = memo(function Page({ segments, active, tone, picked, marks, onPick 
                 <span
                   key={i}
                   data-line={i}
-                  onClick={() => { if (!window.getSelection()?.toString()) onPick(i); }}
+                  onClick={(e) => { if (!window.getSelection()?.toString()) onPick(i, wordUnder(e.clientX, e.clientY)); }}
                   className={`cursor-pointer rounded-[3px] box-decoration-clone decoration-1 underline-offset-[6px] hover:underline ${i === picked ? "outline-2 outline-offset-2 outline-butter" : ""}`}
                   style={{
                     ...(i === active ? { textDecoration: "underline", textDecorationColor: tone, textDecorationThickness: "2px" } : {}),
@@ -112,6 +122,8 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
   const autoplay = useRef(startAt?.play ?? play);
   const target = useRef(startAt ? { id: startId, line: startAt.line } : null);
   const [picked, setPicked] = useState<number | null>(null);
+  const [word, setWord] = useState<string | null>(null);
+  const choose = useCallback((i: number, w: string | null) => { setPicked(i); setWord(w); }, []);
   const [skipped, setSkipped] = useState<string[]>([]); // chapters passed over because they are not narrated
   const lastAt = useRef(-1);
   const speed = useRef(1);
@@ -420,7 +432,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") setDrawer(false);
       const el = ev.target as HTMLElement;
-      if (!engine || ev.metaKey || ev.ctrlKey || ev.altKey || el.closest("input, select, button, a, textarea")) return;
+      if (!engine || ev.metaKey || ev.ctrlKey || ev.altKey || el.closest("input, select, button, a, textarea, [role=dialog], dialog")) return;
       if (ev.key === " ") engine.toggle();
       else if (ev.key === "ArrowLeft") engine.skip(-15);
       else if (ev.key === "ArrowRight") engine.skip(15);
@@ -533,7 +545,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
               {chapters[position + 1] && <button onClick={() => open(chapters[position + 1].id, false)} className="cta mt-4">Go to the next chapter</button>}
             </div>
           ) : data ? (
-            <div className="animate-rise"><Page segments={lines} active={started ? state.index : -1} tone={talking?.color ?? tone} picked={picked} marks={marked} onPick={offline ? jump : setPicked} /></div>
+            <div className="animate-rise">{!offline && <button onClick={() => choose(state.index, null)} className="sr-only focus:not-sr-only focus:mb-4 focus:inline-flex focus:min-h-11 focus:items-center">Look up a word, bookmark or write a note at this sentence</button>}<Page segments={lines} active={started ? state.index : -1} tone={talking?.color ?? tone} picked={picked} marks={marked} onPick={offline ? jump : choose} /></div>
           ) : (
             !error && (
               <div role="status" aria-label="Casting the voices" className="space-y-6">
@@ -548,7 +560,11 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
       {picked !== null && lines[picked] && data && !data.blocked && (
         <MarkSheet
           key={`${currentId}:${picked}`}
+          chapterId={currentId}
           line={picked}
+          word={word}
+          onHush={() => engine?.pause()}
+          onStep={(step) => (lines[picked + step] ? () => choose(picked + step, null) : undefined)}
           quote={lines[picked].text}
           state={marked.get(picked) ?? BLANK}
           onPlay={engine ? () => jump(picked) : undefined}

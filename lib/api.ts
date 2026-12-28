@@ -9,6 +9,6 @@ export async function api<T = { ok: true }>(url: string, method: string, body?: 
   });
   const data = await res.json().catch(() => null);
   if (res.status === 401 && !location.pathname.startsWith("/auth")) location.assign("/auth");
-  if (!res.ok) throw new Error(data?.error ?? "Something broke on our side. Try again in a moment.");
+  if (!res.ok) throw Object.assign(new Error(data?.error ?? "Something broke on our side. Try again in a moment."), { code: data?.code as string | undefined });
   return data as T;
 }

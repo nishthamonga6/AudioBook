@@ -2,20 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const URL_ = process.env.VOXBOOK_URL;
-const json = { "content-type": "application/json" };
-
-async function person() {
-  const res = await fetch(`${URL_}/api/auth/signup`, { method: "POST", headers: { ...json, "x-forwarded-for": crypto.randomUUID() }, body: JSON.stringify({ name: "Test", email: `test-${crypto.randomUUID()}@example.com`, password: crypto.randomUUID(), adult: "yes" }) });
-  const cookie = res.headers.get("set-cookie")!.split(";")[0];
-  const call = async (path: string, method = "GET", body?: unknown) => {
-    const raw = body instanceof Uint8Array || body instanceof FormData;
-    const r = await fetch(URL_ + path, { method, headers: { cookie, ...(raw ? {} : json) }, body: body === undefined ? undefined : raw ? (body as BodyInit) : JSON.stringify(body) });
-    const text = await r.text();
-    return { status: r.status, text, body: r.headers.get("content-type")?.includes("json") ? JSON.parse(text) : null };
-  };
-  return call;
-}
+import { json, person, URL_ } from "./person";
 
 test("mature books: asked once, then every chapter plays, and only for its owner", { skip: !URL_ && "set VOXBOOK_URL" }, async () => {
   const [me, other] = [await person(), await person()];
