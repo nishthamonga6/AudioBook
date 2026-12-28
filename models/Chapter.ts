@@ -31,7 +31,7 @@ const chapterSchema = new Schema({
   tellerGroup: { type: String }, // chapters told by the same person share this
   /** The finished recording, whose parts are in AudioPiece. */
   audio: {
-    type: new Schema({ make: String, pieces: Number, size: Number, seconds: Number, cues: [Number] }, { _id: false }),
+    type: new Schema({ make: String, pieces: Number, size: Number, seconds: Number, cues: [Number], made: String }, { _id: false }),
     default: undefined,
   },
   narrationBlocked: { type: Boolean, default: false },

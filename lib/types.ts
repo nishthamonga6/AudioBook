@@ -49,6 +49,8 @@ export interface ChapterAudio {
   seconds: number;
   /** When each line starts, in seconds. */
   cues: number[];
+  /** Which voices and which way of acting made it (see madeWith). Missing on the first recordings. */
+  made?: string;
 }
 
 export interface ChapterMeta {
@@ -58,6 +60,7 @@ export interface ChapterMeta {
   isCompleted: boolean;
   /** There is a recording to play on any device. */
   recorded: boolean;
+  made?: string;
   minutes: number;
 }
 

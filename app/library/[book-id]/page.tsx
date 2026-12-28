@@ -30,7 +30,7 @@ export default async function ReaderPage(props: Props) {
   const book = await findBook(props);
   if (!book) notFound();
   const rows = await Chapter.find({ bookId: book._id })
-    .select("chapterNumber title isCompleted wordCount lastPositionSeconds audio.make")
+    .select("chapterNumber title isCompleted wordCount lastPositionSeconds audio.make audio.made")
     .sort({ chapterNumber: 1 })
     .lean();
   if (!rows.length) notFound();
@@ -47,6 +47,7 @@ export default async function ReaderPage(props: Props) {
     title: c.title,
     isCompleted: c.isCompleted,
     recorded: Boolean(c.audio?.make),
+    made: c.audio?.made ?? undefined,
     minutes: minutesFor(c.wordCount),
   }));
   return (

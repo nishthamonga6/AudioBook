@@ -68,6 +68,7 @@ export function PUT(req: Request, { params }: Context) {
     const { chapter } = await ownedChapter(userId, (await params).chapterId);
     const body = await readJson(req);
     const make = String(body.make ?? "");
+    const made = typeof body.made === "string" && /^[\w-]{1,40}$/.test(body.made) ? body.made : undefined;
     const seconds = Number(body.seconds);
     const cues = Array.isArray(body.cues) ? body.cues.map(Number) : [];
     const lines = chapter.analyzedSegments.length;
@@ -81,7 +82,7 @@ export function PUT(req: Request, { params }: Context) {
       throw new HttpError(409, "Part of the recording did not arrive. Please make it again.");
     }
     await AudioPiece.updateMany({ chapterId: chapter._id, userId, make }, { $unset: { expiresAt: 1 } });
-    await Chapter.updateOne({ _id: chapter._id }, { $set: { audio: { make, pieces: parts.length, size, seconds, cues } } });
+    await Chapter.updateOne({ _id: chapter._id }, { $set: { audio: { make, pieces: parts.length, size, seconds, cues, made } } });
     await AudioPiece.deleteMany({ chapterId: chapter._id, userId, make: { $ne: make } });
     return NextResponse.json({ ok: true });
   });

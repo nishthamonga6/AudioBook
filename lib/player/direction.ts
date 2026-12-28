@@ -12,6 +12,7 @@ export interface Direction {
   gain: number;
   /** A second voice whose way of speaking is borrowed. Its sound never is, or he or she turns into someone else. */
   toward?: string;
+  /** How much is borrowed. Below 0 moves away from that way of speaking. */
   delivery: number;
   sound?: Sound;
 }
@@ -38,6 +39,10 @@ export interface Cast {
   narrator: NarratorVoice;
   man: ManVoice;
 }
+
+/** Raise this when the acting changes, so recordings made the old way are made again. */
+const ACTING = 2;
+export const madeWith = ({ man }: Cast) => `${ACTING}-${man}`;
 
 type Manner = "soft" | "loud" | null;
 const SOFT = /\b(whisper(?:s|ed)?|murmur(?:s|ed)?|breathe[sd]?|sigh(?:s|ed)?|purr(?:s|ed)?|croon(?:s|ed)?|moan(?:s|ed)?|softly|quietly|gently|hoarsely|under (?:his|her|my) breath)\b/i;
@@ -68,6 +73,8 @@ interface Feeling {
   /** How much of that melody is borrowed. */
   melody: Record<"female" | "male", number>;
   gain: number;
+  /** Borrow from somebody else than MELODY. */
+  from?: Partial<Record<"female" | "male", string>>;
   /** Slows the line further than the chapter's own rate. */
   pace?: Record<"female" | "male", number>;
 }
@@ -79,13 +86,21 @@ const FEELING: Record<Exclude<Mood, "sensual">, Feeling> = {
 };
 
 const mix = (from: number, to: number, at: number) => from + (to - from) * at;
-/** An intimate scene builds: slow and hushed, then quicker, louder and more breathless, then soft again. */
+/**
+ * An intimate scene builds: slow and hushed, then quicker, louder and more breathless, then soft again.
+ * Measured on test lines: Bella's melody adds nothing to the woman here. Nicole's hush lowers her by three
+ * semitones, and moving away from it makes her brighter and more urgent, both still clearly her. For the man
+ * Fenrir's melody doubles his range.
+ */
 function passion(segments: Segment[], index: number): Feeling {
-  const { level, after } = heat(segments)[index];
-  const pace = after ? 0.9 : mix(0.95, 1.14, level);
+  const { level: scene, after } = heat(segments)[index];
+  // What they say to each other carries more than what is told about it.
+  const level = !after && speech(segments)[index] ? Math.min(1, scene + 0.2) : scene;
+  const pace = after ? 0.88 : mix(0.92, 1.17, level);
   return {
-    melody: { female: mix(0.2, 0.6, level), male: mix(0.28, 0.55, level) },
-    gain: after ? 0.68 : mix(0.74, 1.05, level),
+    melody: { female: after ? 0.55 : mix(0.55, -0.35, level), male: after ? 0.12 : mix(0.15, 0.75, level) },
+    from: { female: "af_nicole" },
+    gain: after ? 0.62 : mix(0.68, 1.22, level),
     pace: { female: pace, male: pace },
   };
 }
@@ -115,7 +130,13 @@ export function direct(segments: Segment[], index: number, { narrator, man }: Ca
   let delivery = feeling.melody[gender];
   let speed = s.rate * (feeling.pace?.[gender] ?? 1);
   const manner = mannerOf(segments, index);
-  if (manner === "soft") {
+  if (s.mood === "sensual" && manner) {
+    // A whisper there is close and slow, and a growl or a demand is low and certain. Neither is a shout.
+    const hushed = manner === "soft";
+    gain = hushed ? Math.min(gain, 0.75) : Math.max(gain, 1);
+    delivery = gender === "male" ? Math.min(delivery, hushed ? 0.15 : 0.35) : hushed ? 0.5 : Math.min(delivery, 0);
+    speed *= hushed ? 0.94 : 0.96;
+  } else if (manner === "soft") {
     delivery *= 0.6;
     gain = Math.min(gain, 0.78);
     speed *= 0.95;
@@ -125,13 +146,13 @@ export function direct(segments: Segment[], index: number, { narrator, man }: Ca
     speed *= 1.05;
   }
   const sound = gender === "male" && !s.other ? MEN[man].sound : undefined;
-  const toward = MELODY[gender];
+  const toward = feeling.from?.[gender] ?? MELODY[gender];
   return {
     voice,
     speed: Math.min(1.2, Math.max(0.6, speed)),
     gain,
     ...(sound ? { sound } : {}),
     // Leaning a voice toward itself does nothing.
-    ...(toward !== voice && delivery > 0 ? { toward, delivery } : { delivery: 0 }),
+    ...(toward !== voice && delivery !== 0 ? { toward, delivery } : { delivery: 0 }),
   };
 }

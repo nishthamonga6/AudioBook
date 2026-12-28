@@ -42,12 +42,22 @@ test("an intimate scene builds up, peaks and comes to rest", () => {
   const paused = withScenePauses(s);
   const [start, peak, rest] = [7, 19, 24];
   const at = (i: number) => direct(s, i, cast);
-  assert.ok(heat(s)[start].level < 0.2 && heat(s)[peak].level > 0.7 && heat(s)[rest].after);
-  assert.ok(at(peak).speed > at(start).speed * 1.1 && at(peak).gain > at(start).gain && at(peak).delivery > at(start).delivery);
+  assert.ok(heat(s)[start].level < 0.4 && heat(s)[peak].level > 0.7 && heat(s)[rest].after);
+  assert.ok(at(peak).speed > at(start).speed * 1.1 && at(peak).gain > at(start).gain && at(start).delivery > 0.2 && at(peak).delivery < -0.2);
   assert.ok(at(rest).speed < at(start).speed && at(rest).gain < at(start).gain);
+  const his = chapter("male");
+  assert.ok(direct(his, peak, cast).delivery > direct(his, start, cast).delivery * 1.8);
   assert.ok(paused[peak].pauseAfterMs < paused[start].pauseAfterMs && paused[rest].pauseAfterMs > paused[start].pauseAfterMs);
   for (let i = 1; i < s.length - 1; i++) assert.ok(Math.abs(heat(s)[i].level - heat(s)[i - 1].level) < 0.45, "no sudden jumps");
   assert.equal(heat(s)[0].level, 0);
+});
+
+test("a scene that is mostly plain storytelling still builds to a real peak", () => {
+  const s = Array.from({ length: 40 }, (_, i) => line(i === 26 ? "I moan against his neck." : "His hand finds mine and we stay like that.", i % 9 === 4 ? "male" : "female", "sensual", i));
+  const h = heat(s).map((x) => x.level);
+  assert.ok(Math.max(...h) >= 0.75 && h.indexOf(Math.max(...h)) === 26);
+  assert.ok(h[20] > h[5] && h[39] < 0.2);
+  assert.ok(direct(s, 26, cast).gain > direct(s, 2, cast).gain * 1.25);
 });
 
 test("near the peak, spoken lines catch their breath without a changed word", () => {

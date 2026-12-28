@@ -3,9 +3,10 @@ import Link from "next/link";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowLeft, Check, List, X } from "lucide-react";
 import { api } from "@/lib/api";
-import { direct, MEN, withScenePauses, type Cast } from "@/lib/player/direction";
+import { direct, madeWith, MEN, withScenePauses, type Cast } from "@/lib/player/direction";
 import { spokenText } from "@/lib/player/heat";
 import { NarrationEngine, type PlayerState, type Provider } from "@/lib/player/engine";
+import { maker } from "@/lib/player/maker";
 import { showOnLockScreen } from "@/lib/player/lock-screen";
 import { openRecording, removeSaved, savedData, saveProgress } from "@/lib/player/offline";
 import { studioClip, studioReady, studioSupported, warmStudio } from "@/lib/player/studio";
@@ -92,6 +93,8 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
   const [voices, setVoices] = useState<Provider[] | null>(null); // null while checking the device
   const scrolledAt = useRef(0);
   const [handheld, setHandheld] = useState(false);
+  const live = useRef(false); // on a computer: "Expressive" was picked by hand, so do not play recordings
+  const [basic, setBasic] = useState(false); // on a phone: the listener accepts the device's own voice
   const useTape = useRef(false); // phones and tablets play recordings where there are any
 
   const position = chapters.findIndex((c) => c.id === currentId);
@@ -136,6 +139,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
 
   const chooseVoices = useCallback((p: Provider) => {
     useTape.current = p === "recording";
+    live.current = p === "studio";
     if (p !== "recording") localStorage.setItem("voxbook-voice", p);
     engine?.setProvider(p);
   }, [engine]);
@@ -143,7 +147,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
     castRef.current = { ...castRef.current, ...change };
     setCast(castRef.current);
     localStorage.setItem("voxbook-man", castRef.current.man);
-    if (engine?.state.provider !== "studio") return;
+    if (!engine || !(engine.state.provider === "studio" || (engine.state.provider === "recording" && voices?.includes("studio")))) return;
     const reading = engine.state.status === "playing" || engine.state.status === "loading";
     engine.setProvider("studio"); // remakes the lines, and carries on if it was reading
     if (reading || !change.man) return engine.prepare();
@@ -160,9 +164,14 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
       void player.play().catch(() => {});
     }, () => {});
     engine.prepare();
-  }, [engine]);
+  }, [engine, voices]);
   useEffect(() => { if (state.status === "playing") sample.current?.pause(); }, [state.status]);
   useEffect(() => () => sample.current?.pause(), []);
+  const speaking = state.provider === "studio" && (state.status === "playing" || state.status === "loading");
+  useEffect(() => {
+    maker.hold(speaking);
+    return () => maker.hold(false);
+  }, [speaking]);
 
   // Load the chapter. The first visit also analyses it, which can take a few seconds with AI.
   useEffect(() => {
@@ -218,11 +227,21 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
     });
   }, []);
 
-  const setRecorded = useCallback((id: string, recorded: boolean) => setChapters((list) => list.map((c) => (c.id === id ? { ...c, recorded } : c))), []);
+  const setRecorded = useCallback((id: string, recorded: boolean) => setChapters((list) => list.map((c) => (c.id === id ? { ...c, recorded, made: recorded ? madeWith(castRef.current) : undefined } : c))), []);
+  // A phone's own voice sounds nothing like the cast, so it only reads when somebody asks for it.
+  const waiting = handheld && !saved && !basic && Boolean(data && !data.blocked && !data.audio) && provider !== "elevenlabs";
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      api<ChapterData>("/api/analyze-chapter", "POST", { chapterId: currentId, quick: true }).then((d) => d.audio && (setRecorded(currentId, true), setAttempt((n) => n + 1)), () => {});
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [waiting, currentId, setRecorded]);
 
   // One engine per chapter, plus saving the position while it plays.
   useEffect(() => {
-    if (!voices || !data || data.blocked || !data.segments.length) return;
+    if (!voices || !data || data.blocked || !data.segments.length || waiting) return;
     audio.current ??= new Audio();
     const e = new NarrationEngine(
       latest.current.lines,
@@ -237,7 +256,8 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
       audio.current,
       { ready: studioReady, warm: () => void warmStudio() },
       data.audio && { audio: data.audio, load: () => openRecording(data.id, data.audio!) },
-      { startAt: data.lastPositionSeconds, ...prefs.current, ...(data.audio && useTape.current ? { provider: "recording" as const } : {}) },
+      // The same file everywhere. A computer only makes the voices live when the recording is missing or out of date.
+      { startAt: data.lastPositionSeconds, ...prefs.current, ...(data.audio && (useTape.current || (!live.current && prefs.current.provider === "studio" && data.audio.made === madeWith(castRef.current))) ? { provider: "recording" as const } : {}) },
     );
     let stored = Math.round(e.seconds);
     const save = () => {
@@ -276,7 +296,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
       setEngine(null);
       if (engineRef.current === e) engineRef.current = null;
     };
-  }, [data, voices, initial, markDone, open]);
+  }, [data, voices, initial, markDone, open, waiting]);
 
   const turn = useRef({ previous: null as (() => void) | null, next: null as (() => void) | null });
   useEffect(() => (engine ? showOnLockScreen(engine, { title: chapter.title, book: title, cover: cover.current }, turn.current) : undefined), [engine, chapter.title, title]);
@@ -378,6 +398,13 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
           {!offline && voices && data && !data.blocked && (
             <Recording chapter={chapter} chapters={chapters} canMake={voices.includes("studio")} handheld={handheld} cast={cast} onChange={setRecorded} />
           )}
+          {waiting && (
+            <section aria-label="Not recorded yet" className="mb-8 rounded-xl bg-panel p-4 text-sm leading-relaxed">
+              <p className="font-medium">This chapter is not on your phone yet</p>
+              <p className="mt-1 text-soft">Open this book in VoxBook on your computer and leave it open. It records the chapter by itself, and it appears here with the same voices.</p>
+              <button onClick={() => setBasic(true)} className="ul tap mt-4 text-soft hover:text-paper">Read it now with this phone&apos;s own voice</button>
+            </section>
+          )}
           {!offline && data && !data.blocked && chapter.recorded && <SaveOffline key={chapter.id} from={{ userId, bookId, bookTitle: title, meta: chapter }} audio={data.audio} />}
           {error && (
             <p role="alert" className="mb-6 text-sm text-romantic">
@@ -385,7 +412,11 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
             </p>
           )}
           {data?.notice && <p role="status" className="mb-6 text-sm text-soft">{data.notice}</p>}
-          {data?.blocked ? (
+          {data?.blocked && data.source === "rules" ? (
+            <p role="status" className="mb-8 rounded-xl bg-panel p-5 text-sm leading-relaxed">
+              VoxBook could not finish checking this chapter, so it is not read out yet. <button onClick={() => setAttempt((n) => n + 1)} className="ul tap ml-1 text-butter">Check again</button>
+            </p>
+          ) : data?.blocked ? (
             <>
               <p role="status" className="mb-8 rounded-xl bg-panel p-5 text-sm leading-relaxed">
                 VoxBook does not narrate this chapter. It seems to mix sexual content with someone under 18. You can move on to another chapter.

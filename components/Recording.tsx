@@ -2,8 +2,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Smartphone } from "lucide-react";
 import { api } from "@/lib/api";
-import type { Cast } from "@/lib/player/direction";
+import { madeWith, type Cast } from "@/lib/player/direction";
 import { maker } from "@/lib/player/maker";
+import { studioReady } from "@/lib/player/studio";
 import type { ChapterMeta } from "@/lib/types";
 
 interface Props {
@@ -16,7 +17,8 @@ interface Props {
   cast: Cast;
   onChange: (id: string, recorded: boolean) => void;
 }
-const empty = { queue: [], progress: 0, done: [], error: "" };
+const empty = { queue: [], progress: 0, done: [], error: "", held: false };
+const AHEAD = 5;
 
 /** Makes a chapter once on the computer, so that it sounds the same on every device. */
 export function Recording({ chapter, chapters, canMake, handheld, cast, onChange }: Props) {
@@ -27,14 +29,25 @@ export function Recording({ chapter, chapters, canMake, handheld, cast, onChange
     if (last) onChange(last, true);
   }, [last, onChange]);
 
-  if (handheld || !canMake) {
-    return chapter.recorded || !handheld ? null : (
-      <p className="mb-8 rounded-xl bg-panel p-4 text-sm leading-relaxed text-soft">
-        This chapter is not recorded yet, so this device reads it with its own basic voice. To hear the same voices as on your computer, open the book there and press <span className="text-paper">Record for all devices</span>.
-      </p>
-    );
-  }
-  const missing = chapters.filter((c) => !c.recorded);
+  const how = madeWith(cast);
+  const good = chapter.recorded && chapter.made === how;
+  // The chapter on screen and the next few make themselves, so the phone has them without anybody asking.
+  const auto = canMake && !handheld;
+  useEffect(() => {
+    if (!auto) return;
+    const at = chapters.findIndex((c) => c.id === chapter.id);
+    const next = chapters.slice(at).filter((c, i) => (i === 0 || !c.isCompleted) && !(c.recorded && c.made === how)).slice(0, AHEAD);
+    // Never starts the big download of the voices by itself.
+    const timer = setInterval(() => {
+      if (!studioReady()) return;
+      clearInterval(timer);
+      maker.auto(next.map((c) => c.id), cast);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [auto, chapter.id, chapters, how, cast]);
+
+  if (!auto) return null;
+  const missing = chapters.filter((c) => !(c.recorded && c.made === how));
   const at = work.queue.indexOf(chapter.id);
   const making = chapters.find((c) => c.id === work.queue[0]);
   const link = "ul tap text-soft hover:text-paper";
@@ -45,8 +58,8 @@ export function Recording({ chapter, chapters, canMake, handheld, cast, onChange
   return (
     <section aria-label="Recording for other devices" className="mb-8 rounded-xl bg-panel p-4 text-sm">
       <p className="flex items-center gap-2.5">
-        <Smartphone size={16} className={chapter.recorded ? "text-butter" : "text-soft"} />
-        {chapter.recorded ? "Recorded. It sounds the same on your phone and tablet." : "Hear these exact voices on your phone and tablet."}
+        <Smartphone size={16} className={good ? "text-butter" : "text-soft"} />
+        {good ? "Recorded. It sounds the same on your phone and tablet." : chapter.recorded ? "Your phone still has an older recording of this chapter." : "This chapter is not on your phone and tablet yet."}
       </p>
       {work.queue.length > 0 && (
         <div role="status" className="mt-3">
@@ -54,17 +67,17 @@ export function Recording({ chapter, chapters, canMake, handheld, cast, onChange
             <div className="h-full origin-left rounded-full bg-butter transition-transform" style={{ transform: `scaleX(${work.progress})` }} />
           </div>
           <p className="mt-2 text-soft">
-            Recording {making?.title ?? "another book"}: {Math.round(work.progress * 100)}%{work.queue.length > 1 && `, ${work.queue.length - 1} more after it`}. Keep VoxBook open.
+            Recording {making?.title ?? "another book"}: {Math.round(work.progress * 100)}%{work.queue.length > 1 && `, ${work.queue.length - 1} more after it`}. {work.held ? "Waits while you listen." : "Keep VoxBook open."}
           </p>
         </div>
       )}
       <div className="mt-4 flex flex-wrap gap-x-6 gap-y-6">
-        {!chapter.recorded && at < 0 && <button className={link} onClick={() => maker.add([chapter.id], cast)}>Record for all devices</button>}
+        {!good && at < 0 && <button className={link} onClick={() => maker.add([chapter.id], cast)}>Record for all devices</button>}
         {missing.length > 1 && missing.some((c) => !work.queue.includes(c.id)) && (
           <button className={link} onClick={() => maker.add(missing.map((c) => c.id), cast)}>Record all {missing.length} chapters</button>
         )}
         {work.queue.length > 0 && <button className={link} onClick={() => maker.stop()}>Stop</button>}
-        {chapter.recorded && at < 0 && <button className={link} onClick={() => maker.add([chapter.id], cast)}>Record again</button>}
+        {good && at < 0 && <button className={link} onClick={() => maker.add([chapter.id], cast)}>Record again</button>}
         {chapter.recorded && at < 0 && <button className={link} onClick={remove}>Remove recording</button>}
       </div>
       {(error || work.error) && <p role="alert" className="mt-2 text-romantic">{error || work.error}</p>}

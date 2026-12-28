@@ -22,6 +22,7 @@ interface Props {
 
 export function VoiceMenu({ voices, current, cast, disabled, onVoices, onCast }: Props) {
   const { open, setOpen, box } = usePopover();
+  const canAct = current === "studio" || (current === "recording" && voices.includes("studio"));
   return (
     <div ref={box} className="relative">
       <button disabled={disabled} onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`Voices: ${NAMES[current][0]}`} className="group inline-flex items-center min-h-11 gap-2 py-2 text-soft hover:text-paper disabled:opacity-35">
@@ -39,7 +40,7 @@ export function VoiceMenu({ voices, current, cast, disabled, onVoices, onCast }:
               </li>
             ))}
           </ul>
-          {current === "studio" && (
+          {canAct && (
             <div className="mt-4 flex items-center gap-4 border-t border-line pt-3">
               <span className="text-xs text-soft">Narrator</span>
               {(["auto", "female", "male"] as const).map((n) => (
@@ -47,7 +48,7 @@ export function VoiceMenu({ voices, current, cast, disabled, onVoices, onCast }:
               ))}
             </div>
           )}
-          {current === "studio" && (
+          {canAct && (
             <div className="mt-3 border-t border-line pt-3">
               <p className="text-xs text-soft">His voice</p>
               <ul className="mt-1.5 space-y-1.5 pointer-coarse:mt-4 pointer-coarse:space-y-6">

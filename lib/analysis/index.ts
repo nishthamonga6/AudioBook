@@ -48,7 +48,7 @@ export async function analyzeChapter(rawText: string, teller?: Teller | null): P
   const units = toUnits(rawText);
   const base = analyzeWithRules(units);
   try {
-    const answer = await analyzeWithLlm(units, teller);
+    const answer = await analyzeWithLlm(units, teller, rough.blocked ? 60_000 : undefined); // a cleared chapter needs this answer
     if (answer.minorInSexualContent) return { ...blocked, source: "llm" };
     return { segments: mergeLabels(base, answer.segments), source: "llm", blocked: false };
   } catch (err) {

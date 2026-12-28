@@ -154,9 +154,9 @@ const BATCH = 90;
 const PARALLEL = 4;
 
 /** The model only returns labels by number, so it can never change a word of the book. */
-export async function analyzeWithLlm(units: Unit[], teller?: Teller | null): Promise<LlmAnswer> {
+export async function analyzeWithLlm(units: Unit[], teller?: Teller | null, wait = MAX_WAIT_MS): Promise<LlmAnswer> {
   const ask = llmProvider() === "gemini" ? askGemini : askOpenAi;
-  const signal = AbortSignal.timeout(MAX_WAIT_MS);
+  const signal = AbortSignal.timeout(wait);
   const starts = Array.from({ length: Math.ceil(units.length / BATCH) }, (_, n) => n * BATCH);
   const answers: LlmAnswer[] = [];
   await Promise.all(

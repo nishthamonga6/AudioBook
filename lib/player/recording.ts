@@ -66,7 +66,7 @@ export async function loadRecording(chapterId: string, { make, pieces, size }: C
 }
 
 /** Stores a finished recording with the chapter. */
-export async function storeRecording(chapterId: string, made: { blob: Blob; cues: number[]; seconds: number }): Promise<ChapterAudio> {
+export async function storeRecording(chapterId: string, made: { blob: Blob; cues: number[]; seconds: number }, how: string): Promise<ChapterAudio> {
   const make = Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => n.toString(16).padStart(2, "0")).join("");
   const url = `/api/chapters/${chapterId}/audio`;
   const send = async (target: string, init: RequestInit) => {
@@ -83,7 +83,7 @@ export async function storeRecording(chapterId: string, made: { blob: Blob; cues
   for (let index = 0; index < pieces; index++) {
     await send(`${url}?make=${make}&index=${index}`, { method: "POST", body: made.blob.slice(index * PIECE_BYTES, (index + 1) * PIECE_BYTES) });
   }
-  const audio = { make, size: made.blob.size, seconds: made.seconds, cues: made.cues };
+  const audio = { make, size: made.blob.size, seconds: made.seconds, cues: made.cues, made: how };
   await send(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(audio) });
   return { ...audio, pieces };
 }

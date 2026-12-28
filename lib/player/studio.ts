@@ -4,6 +4,7 @@ import type { Direction } from "./direction";
 interface Job {
   id: number;
   keep?: boolean;
+  key?: string;
   message: object;
   resolve: (blob: Blob) => void;
   reject: (e: Error) => void;
@@ -83,9 +84,9 @@ function pump() {
   worker.postMessage({ ...current.message, id: current.id });
 }
 
-function enqueue(message: object, urgent: boolean, keep = false) {
+function enqueue(message: object, urgent: boolean, keep = false, key?: string) {
   return new Promise<Blob>((resolve, reject) => {
-    const job: Job = { id: nextId++, message, resolve, reject, keep };
+    const job: Job = { id: nextId++, message, resolve, reject, keep, key };
     if (urgent) {
       // The listener jumped: lines prepared for the old place are no longer needed.
       waiting.forEach((j) => j.keep || j.reject(new Error("dropped")));
@@ -109,5 +110,16 @@ export function warmStudio(onlyIfNear = false) {
   });
   return warming;
 }
-export const studioClip = (text: string, direction: Direction, urgent: boolean) =>
-  enqueue({ type: "speak", text, direction }, urgent);
+// Lines heard live are used again for the recording of the same chapter, instead of being made twice.
+const made = new Map<string, Promise<Blob>>();
+export function studioClip(text: string, direction: Direction, urgent: boolean) {
+  const key = JSON.stringify([text, direction]);
+  const known = made.get(key);
+  // Somebody is waiting for this line now, so it must not stay at the back of the queue.
+  if (known && !(urgent && waiting.some((j) => j.key === key))) return known;
+  const clip = enqueue({ type: "speak", text, direction }, urgent, false, key);
+  made.set(key, clip);
+  clip.catch(() => made.get(key) === clip && made.delete(key));
+  if (made.size > 500) made.delete(made.keys().next().value!);
+  return clip;
+}
