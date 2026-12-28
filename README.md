@@ -34,6 +34,8 @@ Restart the server after changing `.env.local`. With an AI or ElevenLabs key set
 
 Files can be up to 25 MB. Vercel does not accept requests over 4.5 MB, so files over 3 MB are sent in pieces, kept in MongoDB for a moment and joined on the server.
 
+Only share https://voxbook-rho.vercel.app. Vercel also gives every update its own address with random letters in it, which stays frozen at that version forever.
+
 ## Voices and feeling
 
 The player's Voices menu has up to three choices: **Expressive** (free, needs a computer with WebGPU, such as a recent Chrome or Edge; a 325 MB download the first time), **ElevenLabs** (with a key) and **Basic** (the device's own voice). Expressive lines are directed one by one: the mood and words like "she whispered" change the delivery, loudness and speed. Under Ambience, **Match the scene** plays quiet music for the current mood.
