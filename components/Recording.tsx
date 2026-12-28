@@ -15,13 +15,15 @@ interface Props {
   /** A phone or tablet, which plays recordings instead. */
   handheld: boolean;
   cast: Cast;
+  /** Who is logged in: the other devices must use the same account. */
+  account?: string;
   onChange: (id: string, recorded: boolean) => void;
 }
 const empty = { queue: [], progress: 0, done: [], error: "", held: false };
 const AHEAD = 5;
 
 /** Makes a chapter once on the computer, so that it sounds the same on every device. */
-export function Recording({ chapter, chapters, canMake, handheld, cast, onChange }: Props) {
+export function Recording({ chapter, chapters, canMake, handheld, cast, account, onChange }: Props) {
   const work = useSyncExternalStore(maker.subscribe, maker.get, () => empty);
   const [error, setError] = useState("");
   const last = work.done.at(-1);
@@ -61,6 +63,7 @@ export function Recording({ chapter, chapters, canMake, handheld, cast, onChange
         <Smartphone size={16} className={good ? "text-butter" : "text-soft"} />
         {good ? "Recorded. It sounds the same on your phone and tablet." : chapter.recorded ? "Your phone still has an older recording of this chapter." : "This chapter is not on your phone and tablet yet."}
       </p>
+      {account && <p className="mt-2 leading-relaxed text-soft [overflow-wrap:anywhere]">On your phone, log in with the same account: <span className="text-paper">{account}</span></p>}
       {work.queue.length > 0 && (
         <div role="status" className="mt-3">
           <div className="h-1 overflow-hidden rounded-full bg-line">

@@ -9,6 +9,7 @@ import { hasElevenLabs } from "@/lib/tts/elevenlabs";
 import type { ChapterMeta } from "@/lib/types";
 import { Book } from "@/models/Book";
 import { Chapter } from "@/models/Chapter";
+import { User } from "@/models/User";
 
 interface Props {
   params: Promise<{ "book-id": string }>;
@@ -34,6 +35,7 @@ export default async function ReaderPage(props: Props) {
     .sort({ chapterNumber: 1 })
     .lean();
   if (!rows.length) notFound();
+  const user = await User.findById(book.userId).select("email").lean();
 
   const query = await props.searchParams;
   const wanted = Number(query.chapter);
@@ -56,6 +58,7 @@ export default async function ReaderPage(props: Props) {
     <Reader
       bookId={book._id.toString()}
       userId={book.userId.toString()}
+      account={user?.email}
       title={book.title}
       chapters={chapters}
       startId={start._id.toString()}

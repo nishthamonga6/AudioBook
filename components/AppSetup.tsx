@@ -1,5 +1,6 @@
 "use client";
 import { useEffect } from "react";
+import { stayFresh } from "@/lib/fresh";
 import { syncProgress } from "@/lib/player/offline";
 
 /** Chrome's own offer to install the app. It comes once, early, so it is kept until somebody wants it. */
@@ -34,13 +35,19 @@ export function AppSetup() {
     window.addEventListener("appinstalled", gone);
     window.addEventListener("online", sync);
     sync();
-    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+    const fresh = () => void stayFresh().catch(() => {});
+    const production = process.env.NODE_ENV === "production";
+    const timer = production ? setInterval(fresh, 5 * 60_000) : undefined;
+    if (production) document.addEventListener("visibilitychange", fresh);
+    if (production && "serviceWorker" in navigator) {
       navigator.serviceWorker
         .register("/sw.js", { updateViaCache: "none" })
         .then((reg) => reg.active?.postMessage("refresh")) // a new version of the app may be online
         .catch(() => {});
     }
     return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", fresh);
       window.removeEventListener("beforeinstallprompt", onOffer);
       window.removeEventListener("appinstalled", gone);
       window.removeEventListener("online", sync);

@@ -24,6 +24,7 @@ import { useMarks } from "./useMarks";
 interface Props {
   bookId: string;
   userId: string;
+  account?: string;
   title: string;
   chapters: ChapterMeta[];
   startId: string;
@@ -85,7 +86,7 @@ const Page = memo(function Page({ segments, active, picked, marks, onPick }: { s
   );
 });
 
-export function Reader({ bookId, userId, title, chapters: initial, startId, startAt, provider, offline }: Props) {
+export function Reader({ bookId, userId, account, title, chapters: initial, startId, startAt, provider, offline }: Props) {
   const saved = Boolean(offline);
   const cover = useRef<HTMLDivElement>(null);
   const [chapters, setChapters] = useState(initial);
@@ -113,7 +114,6 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, star
   const scrolledAt = useRef(0);
   const [handheld, setHandheld] = useState(false);
   const live = useRef(false); // on a computer: "Expressive" was picked by hand, so do not play recordings
-  const [basic, setBasic] = useState(false); // on a phone: the listener accepts the device's own voice
   const useTape = useRef(false); // phones and tablets play recordings where there are any
 
   const notes = useMarks(bookId, saved);
@@ -267,12 +267,13 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, star
   }, []);
 
   const setRecorded = useCallback((id: string, recorded: boolean) => setChapters((list) => list.map((c) => (c.id === id ? { ...c, recorded, made: recorded ? madeWith(castRef.current) : undefined } : c))), []);
-  // A phone's own voice sounds nothing like the cast, so it only reads when somebody asks for it.
-  const waiting = handheld && !saved && !basic && Boolean(data && !data.blocked && !data.audio) && provider !== "elevenlabs";
+  // A phone's own voice sounds nothing like the cast, so say how to get the real one and watch for it.
+  const waiting = handheld && !saved && Boolean(data && !data.blocked && !data.audio) && provider !== "elevenlabs";
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
+      const { status } = engineRef.current?.state ?? EMPTY;
+      if (document.visibilityState !== "visible" || status === "playing" || status === "loading") return; // never change the voice while it reads
       api<ChapterData>("/api/analyze-chapter", "POST", { chapterId: currentId, quick: true }).then((d) => d.audio && (setRecorded(currentId, true), setAttempt((n) => n + 1)), () => {});
     }, 30_000);
     return () => clearInterval(timer);
@@ -280,7 +281,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, star
 
   // One engine per chapter, plus saving the position while it plays.
   useEffect(() => {
-    if (!voices || !data || data.blocked || !data.segments.length || waiting) return;
+    if (!voices || !data || data.blocked || !data.segments.length) return;
     audio.current ??= speaker();
     const e = new NarrationEngine(
       latest.current.lines,
@@ -338,7 +339,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, star
       setEngine(null);
       if (engineRef.current === e) engineRef.current = null;
     };
-  }, [data, voices, initial, markDone, open, waiting]);
+  }, [data, voices, initial, markDone, open]);
 
   const turn = useRef({ previous: null as (() => void) | null, next: null as (() => void) | null });
   useEffect(() => (engine ? showOnLockScreen(engine, { title: chapter.title, book: title, cover: cover.current }, turn.current) : undefined), [engine, chapter.title, title]);
@@ -353,13 +354,6 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, star
       window.removeEventListener("touchmove", touch);
     };
   }, []);
-  // On a phone without a recording there is nothing to play yet, but the sentence can still be shown.
-  useEffect(() => {
-    if (!waiting || target.current?.id !== currentId) return;
-    const { line } = target.current;
-    document.querySelector(`[data-line="${line}"]`)?.scrollIntoView({ block: "center" });
-    setPicked(line);
-  }, [waiting, currentId]);
   const paragraph = started ? lines[state.index]?.paragraph : undefined;
   useEffect(() => {
     if (paragraph === undefined || Date.now() - scrolledAt.current < 5000) return;
@@ -447,13 +441,17 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, star
             Chapter {position + 1} of {chapters.length} · about {chapter.minutes} min
           </p>
           {!offline && voices && data && !data.blocked && (
-            <Recording chapter={chapter} chapters={chapters} canMake={voices.includes("studio")} handheld={handheld} cast={cast} onChange={setRecorded} />
+            <Recording chapter={chapter} chapters={chapters} canMake={voices.includes("studio")} handheld={handheld} cast={cast} account={account} onChange={setRecorded} />
           )}
           {waiting && (
             <section aria-label="Not recorded yet" className="mb-8 rounded-xl bg-panel p-4 text-sm leading-relaxed">
-              <p className="font-medium">This chapter is not on your phone yet</p>
-              <p className="mt-1 text-soft">Open this book in VoxBook on your computer and leave it open. It records the chapter by itself, and it appears here with the same voices.</p>
-              <button onClick={() => setBasic(true)} className="ul tap mt-4 text-soft hover:text-paper">Read it now with this phone&apos;s own voice</button>
+              <p className="font-medium">The real voices are not on this phone yet</p>
+              <p className="mt-1 text-soft">You can play the chapter now, but only with this phone&apos;s own voice. For the voices from your computer:</p>
+              <ol className="mt-2 list-decimal space-y-1 pl-5 text-soft">
+                <li>On your computer, log in to VoxBook with <span className="text-paper [overflow-wrap:anywhere]">{account ?? "this same account"}</span></li>
+                <li>Open this book there and leave it open until it says Recorded</li>
+              </ol>
+              <p className="mt-2 text-soft">A different account has its own books, so nothing arrives here from it.</p>
             </section>
           )}
           {!offline && data && !data.blocked && chapter.recorded && <SaveOffline key={chapter.id} from={{ userId, bookId, bookTitle: title, meta: chapter }} audio={data.audio} />}
