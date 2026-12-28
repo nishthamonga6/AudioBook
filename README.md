@@ -44,6 +44,12 @@ The Kokoro library is copied from `node_modules/kokoro-js/dist/kokoro.web.js` to
 
 Phones cannot run the expressive voices reliably. On a computer, **Record for all devices** (above each chapter) makes the chapter once and stores it as an MP3 with the chapter (`lib/player/maker.ts`, `lib/player/recording.ts`, `models/AudioPiece.ts`). Phones and tablets play that file. It is about 0.36 MB a minute, and each account can keep 350 MB. The MP3 encoder is lamejs (LGPL-3.0).
 
+## On phones and without internet
+
+VoxBook can be installed from the browser's menu (on an iPhone: Safari, Share, Add to Home Screen). Recorded chapters have a **Save offline** button, and the Saved page plays them without internet. `public/sw.js` keeps that page on the device, `lib/player/offline.ts` keeps the chapters and sends your place to the server later. Logging out removes saved chapters from the device.
+
+Lock screen controls work for recorded and expressive voices, not for the Basic voice.
+
 ## Commands
 
 | Command | What it does |
@@ -52,6 +58,7 @@ Phones cannot run the expressive voices reliably. On a computer, **Record for al
 | `npm run build` and `npm start` | Production build and server |
 | `npm test` | Tests for file parsing and scene detection |
 | `npm run typecheck` | TypeScript check |
+| `npm run icons` | Redraws the app icons and start-up pictures |
 | `npm run ambient` | Rebuilds the ambient sounds and mood music |
 
 ## Folders
