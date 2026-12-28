@@ -5,18 +5,52 @@ import { test } from "node:test";
 const URL_ = process.env.VOXBOOK_URL;
 const json = { "content-type": "application/json" };
 
-test("voices and synced audio belong to one account", { skip: !URL_ && "set VOXBOOK_URL" }, async () => {
-  const person = async () => {
-    const res = await fetch(`${URL_}/api/auth/signup`, { method: "POST", headers: json, body: JSON.stringify({ name: "Test", email: `test-${crypto.randomUUID()}@example.com`, password: crypto.randomUUID(), adult: "yes" }) });
-    const cookie = res.headers.get("set-cookie")!.split(";")[0];
-    const call = async (path: string, method = "GET", body?: unknown) => {
-      const raw = body instanceof Uint8Array || body instanceof FormData;
-      const r = await fetch(URL_ + path, { method, headers: { cookie, ...(raw ? {} : json) }, body: body === undefined ? undefined : raw ? (body as BodyInit) : JSON.stringify(body) });
-      const text = await r.text();
-      return { status: r.status, text, body: r.headers.get("content-type")?.includes("json") ? JSON.parse(text) : null };
-    };
-    return call;
+async function person() {
+  const res = await fetch(`${URL_}/api/auth/signup`, { method: "POST", headers: json, body: JSON.stringify({ name: "Test", email: `test-${crypto.randomUUID()}@example.com`, password: crypto.randomUUID(), adult: "yes" }) });
+  const cookie = res.headers.get("set-cookie")!.split(";")[0];
+  const call = async (path: string, method = "GET", body?: unknown) => {
+    const raw = body instanceof Uint8Array || body instanceof FormData;
+    const r = await fetch(URL_ + path, { method, headers: { cookie, ...(raw ? {} : json) }, body: body === undefined ? undefined : raw ? (body as BodyInit) : JSON.stringify(body) });
+    const text = await r.text();
+    return { status: r.status, text, body: r.headers.get("content-type")?.includes("json") ? JSON.parse(text) : null };
   };
+  return call;
+}
+
+test("mature books: asked once, then every chapter plays, and only for its owner", { skip: !URL_ && "set VOXBOOK_URL" }, async () => {
+  const [me, other] = [await person(), await person()];
+  const title = `Private ${crypto.randomUUID()}`;
+  const text = "They were both thirty. She was naked, moaning softly.";
+  const form = new FormData();
+  form.set("title", title);
+  form.set("file", new File([`chapter,text\n"One","${text}"\n"Two","The wind blows down the street."`], "a.csv"));
+  const book = (await me("/api/upload", "POST", form)).body.id;
+  try {
+    const [one, two] = [...(await me(`/library/${book}`)).text.matchAll(/([a-f0-9]{24})\\?",\\?"chapterNumber/g)].map((m) => m[1]);
+    const read = (call: typeof me, chapterId: string) => call("/api/analyze-chapter", "POST", { chapterId, quick: true });
+    await me(`/api/chapters/${one}`, "PATCH", { lastPositionSeconds: 2 });
+    const asked = await read(me, one);
+    assert.deepEqual([asked.body.ask, asked.body.segments, asked.body.rawText, asked.body.lastPositionSeconds], [true, [], "", 2], "off by default, place kept");
+    assert.ok(!(await read(me, two)).body.ask, "other chapters just play");
+    assert.equal((await me("/api/account", "PATCH", { mature: "yes" })).status, 400);
+    assert.equal((await me("/api/account", "PATCH", { mature: true })).status, 200);
+    const open = (await read(me, one)).body;
+    assert.ok(!open.ask && !open.blocked);
+    assert.equal(open.segments.map((s: { text: string }) => s.text).join(" "), text, "no word skipped or changed");
+    assert.equal(open.lastPositionSeconds, 2);
+    // Private
+    assert.equal((await read(other, one)).status, 404);
+    assert.equal((await fetch(`${URL_}/api/account`, { method: "PATCH", headers: json, body: '{"mature":true}' })).status, 401);
+    for (const [who, path] of [[other, `/library/${book}`], [other, `/library/${book}/notes`], [other, "/library"], [other, "/api/audio"]] as const) assert.ok(!(await who(path)).text.includes(title), path);
+    for (const path of ["/", "/auth", "/saved", "/manifest.webmanifest", `/library/${book}`]) assert.ok(!(await (await fetch(URL_ + path)).text()).includes(title), path);
+    await me("/api/account", "PATCH", { mature: false });
+    assert.equal((await read(me, one)).body.ask, true, "can be switched off again");
+  } finally {
+    await me(`/api/books/${book}`, "DELETE");
+  }
+});
+
+test("voices and synced audio belong to one account", { skip: !URL_ && "set VOXBOOK_URL" }, async () => {
   const [me, other] = [await person(), await person()];
   const upload = async (title: string) => {
     const form = new FormData();

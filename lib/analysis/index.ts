@@ -1,5 +1,5 @@
 import { MOODS, POVS, type AnalysisSource, type Mood, type Segment, type Teller } from "../types";
-import { analyzeWithLlm, clearedByReview, llmProvider, ProhibitedContent, type Label } from "./llm";
+import { analyzeWithLlm, clearedByReview, llmProvider, ProhibitedContent, Refused, type Label } from "./llm";
 import { analyzeWithRules, sexualisesMinors } from "./rules";
 import { toUnits } from "./units";
 
@@ -8,6 +8,8 @@ export interface Analysis {
   source: AnalysisSource;
   blocked: boolean;
   notice?: string;
+  /** The AI would not label this text, so the word rules did. Asking again would not help. */
+  refused?: boolean;
 }
 
 const clamp = (n: unknown, min: number, max: number, fallback: number) =>
@@ -53,9 +55,10 @@ export async function analyzeChapter(rawText: string, teller?: Teller | null): P
     return { segments: mergeLabels(base, answer.segments), source: "llm", blocked: false };
   } catch (err) {
     if (err instanceof ProhibitedContent) return { ...blocked, source: "llm" };
-    console.error(err);
+    if (!(err instanceof Refused)) console.error(err);
     // The second check, piece by piece, did not happen: keep it blocked until it has.
     if (rough.blocked) return blocked;
+    if (err instanceof Refused) return { segments: base, source: "rules", blocked: false, refused: true };
     return {
       segments: base,
       source: "rules",

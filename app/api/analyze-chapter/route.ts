@@ -2,15 +2,16 @@ import { NextResponse } from "next/server";
 import type { Types } from "mongoose";
 import { analyzeByRules, analyzeChapter, topMoods } from "@/lib/analysis";
 import { askTeller, llmProvider } from "@/lib/analysis/llm";
-import { needsCarefulCheck, RULES_VERSION } from "@/lib/analysis/rules";
+import { isMature, needsCarefulCheck, RULES_VERSION } from "@/lib/analysis/rules";
 import { toChapterData } from "@/lib/chapter-data";
 import { handleUser, HttpError, ownedChapter, readJson } from "@/lib/http";
 import { allow } from "@/lib/rate-limit";
 import { TELLER_VERSION } from "@/lib/analysis/teller";
 import { saveTeller, settleTellers } from "@/lib/tellers";
-import type { Mood, Segment } from "@/lib/types";
+import type { ChapterData, Mood, Segment } from "@/lib/types";
 import { Book } from "@/models/Book";
 import { Chapter } from "@/models/Chapter";
+import { User } from "@/models/User";
 
 export const maxDuration = 120;
 
@@ -37,12 +38,16 @@ export function POST(req: Request) {
   return handleUser(async ({ userId }) => {
     const { chapterId, quick } = await readJson(req);
     let { chapter, book } = await ownedChapter(userId, chapterId);
+    if (!chapter.narrationBlocked && isMature(chapter.rawText) && !(await User.findById(userId).select("mature").lean())?.mature) {
+      const { lastPositionSeconds } = chapter;
+      return NextResponse.json({ id: chapter._id.toString(), rawText: "", lastPositionSeconds, segments: [], score: [], blocked: false, ask: true, audio: null, source: null, version: "0" } satisfies ChapterData);
+    }
     if (book.tellerVersion !== TELLER_VERSION) {
       await settleTellers(book._id);
       ({ chapter, book } = await ownedChapter(userId, chapterId));
     }
     // Nobody should hear the storyteller turn into someone else, so this is settled before reading starts.
-    if (quick === true && !chapter.teller && !chapter.narrationBlocked && llmProvider() && (await allow(`analyze:${userId}`, 300, 86_400))) {
+    if (quick === true && !chapter.teller && !chapter.aiRefused && !chapter.narrationBlocked && llmProvider() && (await allow(`analyze:${userId}`, 300, 86_400))) {
       const teller = await Promise.race([askTeller(chapter.rawText), new Promise<null>((r) => setTimeout(r, 7000, null))]);
       if (teller) {
         await saveTeller(chapter, teller);
@@ -52,9 +57,9 @@ export function POST(req: Request) {
     // Older word-rule results and older blocks are done again, because both checks have improved since.
     const recheck =
       (chapter.analysisSource === "rules" || chapter.narrationBlocked) && chapter.rulesVersion !== RULES_VERSION;
-    const done = chapter.analyzedAt && !recheck && (chapter.analysisSource === "llm" || !llmProvider());
+    const done = chapter.analyzedAt && !recheck && (chapter.analysisSource === "llm" || chapter.aiRefused || !llmProvider());
     if (done) {
-      const missing = !chapter.teller && !chapter.narrationBlocked && Boolean(llmProvider());
+      const missing = !chapter.teller && !chapter.aiRefused && !chapter.narrationBlocked && Boolean(llmProvider());
       if (missing && quick === true) return NextResponse.json({ ...toChapterData(chapter), pending: true });
       if (missing && (await allow(`analyze:${userId}`, 300, 86_400))) {
         const teller = await askTeller(chapter.rawText);
@@ -88,6 +93,7 @@ export function POST(req: Request) {
     if (chapter.narrationBlocked && chapter.analysisSource === "llm" && result.source === "rules") {
       return NextResponse.json(toChapterData(chapter));
     }
+    if (result.refused) await Chapter.updateOne({ _id: chapter._id }, { $set: { aiRefused: true } });
     // Same rules, same result: keep the old version so cached audio stays usable.
     if (chapter.analyzedAt && !recheck && result.source === "rules") {
       return NextResponse.json({ ...toChapterData(chapter), notice: result.notice });
@@ -98,6 +104,7 @@ export function POST(req: Request) {
       analyzedAt: new Date(),
       rulesVersion: RULES_VERSION,
       narrationBlocked: result.blocked,
+      aiRefused: Boolean(result.refused),
       ...(teller ? { teller } : {}),
     };
     await Chapter.updateOne({ _id: chapter._id }, { $set: update }, { runValidators: true });

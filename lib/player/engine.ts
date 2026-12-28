@@ -48,7 +48,7 @@ export class NarrationEngine {
     private readonly sources: Record<ClipProvider, ClipSource>,
     private readonly audio: HTMLAudioElement | null,
     /** While the expressive voices are still downloading, the device's voice reads instead. */
-    private readonly studio: { ready: () => boolean; warm: () => void },
+    private readonly studio: { able: boolean; ready: () => boolean; warm: () => void },
     private readonly tape: Tape | null,
     options: { startAt: number; speed: number; provider: Provider },
   ) {
@@ -358,6 +358,12 @@ export class NarrationEngine {
       if (err instanceof DOMException && err.name === "NotAllowedError") {
         this.set({ status: "paused", notice: "Your browser wants a tap first. Press play." });
         return;
+      }
+      // The voice service refused or failed: this device makes the voices itself.
+      if (!this.tape && this.state.provider === "elevenlabs" && this.studio.able) {
+        this.dropClips();
+        this.set({ provider: "studio" });
+        return this.start();
       }
       const why = err instanceof Error ? err.message : "The voice service did not answer.";
       this.set(this.tape ? { provider: "recording", notice: `${why} Carrying on with the recording.` } : { provider: "browser", notice: `${why} Carrying on with your device's voices.` });

@@ -39,7 +39,7 @@ export function Header({ name }: { name?: string }) {
       </nav>
       {name !== undefined && (
         <>
-          <span className="hidden max-w-32 truncate border-l border-line pl-7 text-soft sm:block">{name}</span>
+          <Link href="/account" className="hidden max-w-32 truncate border-l border-line pl-7 text-soft hover:text-paper sm:block">{name}</Link>
           <button onClick={() => (saved ? dialog.current?.showModal() : logout())} className="ul tap text-soft hover:text-paper">Log out</button>
           <dialog ref={dialog} aria-labelledby="logout-title" className="w-[min(24rem,calc(100vw-2.5rem))] rounded-2xl bg-raised p-6 text-paper backdrop:bg-black/65">
             <h2 id="logout-title" className="font-display text-lg font-semibold">Log out?</h2>

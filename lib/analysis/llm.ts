@@ -12,7 +12,11 @@ export interface LlmAnswer {
   segments: Label[];
   minorInSexualContent: boolean;
 }
+/** The AI's child safety refusal. The chapter stays blocked. */
 export class ProhibitedContent extends Error {}
+/** Any other refusal, for example of explicit text. It is not asked again: the word rules do the work instead. */
+export class Refused extends Error {}
+const REFUSALS = ["SAFETY", "BLOCKLIST", "SPII", "RECITATION", "OTHER"];
 
 const SCHEMA = {
   type: "object",
@@ -121,9 +125,9 @@ async function askGemini(input: string, signal: AbortSignal, task: Task): Promis
     signal,
   );
   const candidate = data.candidates?.[0];
-  if ([data.promptFeedback?.blockReason, candidate?.finishReason].includes("PROHIBITED_CONTENT")) {
-    throw new ProhibitedContent();
-  }
+  const reasons = [data.promptFeedback?.blockReason, candidate?.finishReason];
+  if (reasons.includes("PROHIBITED_CONTENT")) throw new ProhibitedContent();
+  if (reasons.some((r) => REFUSALS.includes(r))) throw new Refused();
   return (candidate?.content?.parts ?? [])
     .filter((p: { thought?: boolean }) => !p.thought)
     .map((p: { text?: string }) => p.text ?? "")
@@ -142,10 +146,11 @@ async function askOpenAi(input: string, signal: AbortSignal, task: Task): Promis
     },
     signal,
   );
+  if (data.incomplete_details?.reason === "content_filter") throw new Refused();
   type Item = { type: string; content?: { type: string; text?: string }[] };
-  return ((data.output ?? []) as Item[])
-    .filter((o) => o.type === "message")
-    .flatMap((o) => o.content ?? [])
+  const parts = ((data.output ?? []) as Item[]).filter((o) => o.type === "message").flatMap((o) => o.content ?? []);
+  if (parts.some((c) => c.type === "refusal")) throw new Refused();
+  return parts
     .map((c) => (c.type === "output_text" ? (c.text ?? "") : ""))
     .join("");
 }

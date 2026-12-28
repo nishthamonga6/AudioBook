@@ -21,6 +21,7 @@ import { INK, MarkSheet } from "./MarkSheet";
 import { MOOD_COLOR } from "./mood";
 import { Player } from "./Player";
 import { Recording } from "./Recording";
+import { MatureQuestion } from "./Mature";
 import { SaveOffline } from "./SaveOffline";
 import { useMarks } from "./useMarks";
 
@@ -274,7 +275,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
       if (first.blocked && autoplay.current && !target.current && forward && passOver()) return;
       show(first);
       setData(first);
-      if (saved) return;
+      if (saved || first.ask) return;
       if (first.pending) {
         // Listening can start now; the AI's better casting slides in when it is done.
         const better = await analyse(currentId, false).catch(() => null);
@@ -313,7 +314,8 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
   const old = !saved && Boolean(data?.audio && data.audio.made !== how);
   // A phone's own voice sounds nothing like the cast, so say how to get the real one and watch for it.
   const unable = !saved && !elevenlabs && voices !== null && !voices.includes("studio");
-  const waiting = unable && Boolean(data && !data.blocked && !data.audio);
+  const readable = Boolean(data && !data.blocked && !data.ask);
+  const waiting = unable && readable && !data?.audio;
   const watching = waiting || (unable && old);
   const make = data?.audio?.make;
   useEffect(() => {
@@ -341,7 +343,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
         },
       },
       audio.current,
-      { ready: studioReady, warm: () => void warmStudio() },
+      { able: voices.includes("studio"), ready: studioReady, warm: () => void warmStudio() },
       data.audio && { audio: data.audio, load: () => openRecording(data.id, data.audio!) },
       { startAt: data.lastPositionSeconds, speed: speed.current, provider: pick(data.audio, voices) },
     );
@@ -486,7 +488,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
           <p className="mb-8 mt-2 text-sm text-soft">
             Chapter {position + 1} of {chapters.length} · about {chapter.minutes} min
           </p>
-          {!offline && voices && data && !data.blocked && (
+          {!offline && voices && readable && (
             <Recording chapter={chapter} chapters={chapters} canMake={voices.includes("studio")} handheld={handheld} cast={cast} account={email} onChange={setRecorded} />
           )}
           {waiting && (
@@ -500,8 +502,8 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
               <p className="mt-2 text-soft">A different account has its own books, so nothing arrives here from it.</p>
             </section>
           )}
-          {unable && old && !data?.blocked && <p role="status" className="mb-8 rounded-xl bg-panel p-4 text-sm leading-relaxed text-soft">This recording has the voices from before your change. Open the chapter on your laptop to record it again.</p>}
-          {!offline && data && !data.blocked && chapter.recorded && <SaveOffline key={chapter.id} from={{ userId, bookId, bookTitle: title, meta: chapter }} audio={data.audio} />}
+          {unable && old && readable && <p role="status" className="mb-8 rounded-xl bg-panel p-4 text-sm leading-relaxed text-soft">This recording has the voices from before your change. Open the chapter on your laptop to record it again.</p>}
+          {!offline && data && readable && chapter.recorded && <SaveOffline key={chapter.id} from={{ userId, bookId, bookTitle: title, meta: chapter }} audio={data.audio} />}
           {error && (
             <p role="alert" className="mb-6 text-sm text-romantic">
               {error} {!data && <button onClick={() => setAttempt((n) => n + 1)} className="ul tap ml-2 text-paper">Try again</button>}
@@ -509,8 +511,9 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
           )}
           {skipped.length > 0 && <p role="status" className="mb-6 text-sm text-soft">Skipped, because VoxBook does not narrate {skipped.length > 1 ? "them" : "it"}: {skipped.join(", ")}</p>}
           {notes.error && <p role="alert" className="mb-6 text-sm text-romantic">{notes.error} {!notes.marks && <button onClick={notes.reload} className="ul tap ml-2 text-paper">Try again</button>}</p>}
-          {data?.notice && <p role="status" className="mb-6 text-sm text-soft">{data.notice}</p>}
-          {data?.blocked && data.source === "rules" ? (
+          {data?.ask ? (
+            <MatureQuestion onAllowed={() => setAttempt((n) => n + 1)} />
+          ) : data?.blocked && data.source === "rules" ? (
             <p role="status" className="mb-8 rounded-xl bg-panel p-5 text-sm leading-relaxed">
               VoxBook could not finish checking this chapter, so it is not read out yet. <button onClick={() => setAttempt((n) => n + 1)} className="ul tap ml-1 text-butter">Check again</button>
             </p>

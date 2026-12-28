@@ -149,6 +149,12 @@ const MEMORY = /\b(?:when|since|until|before|after) (?:i|he|she|we|they)\b[^.!?]
 const LOOKING_BACK = /^[- ](?:self|brain|mind|memory)/i;
 const NEAR = 300;
 
+/** Two explicit words close by make a scene; a single one is only a mention. For the account's 18+ setting. */
+export function isMature(text: string) {
+  const at = [...text.matchAll(EXPLICIT)].map((m) => m.index);
+  return at.some((e, i) => i > 0 && e - at[i - 1] <= NEAR);
+}
+
 /**
  * True when a sexual scene appears to involve someone under 18. Such a chapter is not narrated unless a
  * careful AI read of all of it finds a false alarm.

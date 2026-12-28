@@ -36,6 +36,8 @@ const chapterSchema = new Schema({
   },
   /** The listener deleted the recording, so it is not made again by itself. */
   audioOff: { type: Boolean },
+  /** The AI refused to label it; the word rules are final until they change. */
+  aiRefused: { type: Boolean },
   narrationBlocked: { type: Boolean, default: false },
 });
 chapterSchema.index({ bookId: 1, chapterNumber: 1 }, { unique: true });

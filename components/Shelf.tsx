@@ -153,6 +153,8 @@ export function Shelf({ userId, books, next }: { userId: string; books: ShelfBoo
         </div>
       )}
 
+      <p className="mt-14 border-t border-line pt-6 text-sm"><Link href="/account" className="ul tap text-soft hover:text-paper">Account settings</Link></p>
+
       <dialog ref={dialog} aria-labelledby="delete-title" className="w-[min(24rem,calc(100vw-2.5rem))] rounded-2xl bg-raised p-6 text-paper backdrop:bg-black/65">
         <h2 id="delete-title" className="font-display text-lg font-semibold">Delete “{doomed?.title}”?</h2>
         <p className="mt-2 text-sm text-soft">The book and your place in it are removed for good. The file on your device stays.</p>

@@ -7,6 +7,9 @@ const userSchema = new Schema({
   name: { type: String, required: true, trim: true },
   /** When they said they are 18 or older. Accounts from before the question do not have it. */
   adultConfirmedAt: { type: Date },
+  /** "I am 18 or older, allow mature books". Off until they switch it on. */
+  mature: { type: Boolean, default: false },
+  matureAt: { type: Date },
   /** Which kind of voices they prefer, and the male voice for books that have none yet. */
   voice: {
     type: new Schema({ type: { type: String, enum: VOICE_TYPES }, man: String }, { _id: false }),
