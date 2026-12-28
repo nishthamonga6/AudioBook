@@ -4,10 +4,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Play, Plus, Search, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
+import { removeSaved } from "@/lib/player/offline";
 import { warmIfUseful } from "@/lib/player/studio";
 import type { UpNext } from "@/lib/shelf";
 import { MOODS, type BookStatus, type Mood, type ShelfBook } from "@/lib/types";
 import { Cover } from "./Cover";
+import { InstallHint } from "./InstallHint";
 import { label, MOOD_COLOR } from "./mood";
 
 const STATUSES: ["all" | BookStatus, string][] = [["all", "All"], ["new", "Not started"], ["listening", "Listening"], ["finished", "Finished"]];
@@ -21,9 +23,11 @@ function Bar({ value, tone = "var(--color-paper)" }: { value: number; tone?: str
   );
 }
 
-export function Shelf({ books, next }: { books: ShelfBook[]; next: UpNext | null }) {
+export function Shelf({ userId, books, next }: { userId: string; books: ShelfBook[]; next: UpNext | null }) {
   const router = useRouter();
   useEffect(() => void warmIfUseful(), []);
+  // Somebody else may have used this device before without logging out.
+  useEffect(() => void removeSaved((c) => c.userId !== userId).catch(() => {}), [userId]);
   const dialog = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | BookStatus>("all");
@@ -50,6 +54,7 @@ export function Shelf({ books, next }: { books: ShelfBook[]; next: UpNext | null
     try {
       await api(`/api/books/${doomed.id}`, "DELETE");
       setRemoved((r) => [...r, doomed.id]);
+      void removeSaved((c) => c.bookId === doomed.id).catch(() => {});
       dialog.current?.close();
       router.refresh();
     } catch (err) {
@@ -77,15 +82,16 @@ export function Shelf({ books, next }: { books: ShelfBook[]; next: UpNext | null
 
   return (
     <main className="mx-auto max-w-6xl px-5 pb-16 pt-4 sm:px-8 sm:pt-6">
+      <InstallHint className="mb-8" />
       {feature && next && (
-        <section className="mb-10 grid animate-rise grid-cols-[6.5rem_1fr] items-center gap-5 rounded-2xl bg-panel p-5 sm:grid-cols-[9rem_1fr] sm:gap-8 sm:p-6">
+        <section className="mb-10 grid animate-rise grid-cols-[5.5rem_1fr] items-center gap-5 rounded-2xl bg-panel p-5 sm:grid-cols-[9rem_1fr] sm:gap-8 sm:p-6">
           <Cover title={feature.title} className="shadow-xl shadow-black/40" />
           <div className="min-w-0">
             <p className="text-sm text-soft">{feature.status === "listening" ? "Pick up where you left off" : "Up next"}</p>
             <h2 className="mt-1 truncate font-display text-xl font-semibold sm:text-2xl">{feature.title}</h2>
             <p className="mt-1 truncate text-sm">{next.chapterTitle}</p>
             <p className="mt-3 hidden max-w-2xl font-read text-lg leading-snug text-soft sm:line-clamp-2">{next.excerpt}</p>
-            <Link href={`/library/${feature.id}?chapter=${next.chapterNumber}`} className="cta mt-4">
+            <Link href={`/library/${feature.id}?chapter=${next.chapterNumber}`} className="cta mt-4 whitespace-nowrap">
               <Play size={14} fill="currentColor" /> {feature.status === "listening" ? "Continue" : "Start listening"}
             </Link>
           </div>
@@ -97,18 +103,18 @@ export function Shelf({ books, next }: { books: ShelfBook[]; next: UpNext | null
         <label className="relative min-w-48 flex-1 sm:max-w-64">
           <span className="sr-only">Search by title</span>
           <Search size={15} className="absolute left-0 top-1/2 -translate-y-1/2 text-soft" />
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search titles" className="field pl-6 text-sm" />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search titles" className="field min-h-11 pl-6 text-sm" />
         </label>
         <Link href="/upload" className="cta sm:ml-auto"><Plus size={16} /> Upload a book</Link>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 text-sm">
+      <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-6 pt-2 text-sm">
         {STATUSES.map(([value, text]) => (
-          <button key={value} aria-pressed={status === value} onClick={() => setStatus(value)} className="ul text-soft hover:text-paper aria-pressed:text-paper">{text}</button>
+          <button key={value} aria-pressed={status === value} onClick={() => setStatus(value)} className="ul tap text-soft hover:text-paper aria-pressed:text-paper">{text}</button>
         ))}
         <span aria-hidden className="hidden h-4 w-px bg-line sm:block" />
         {moods.map((m) => (
-          <button key={m} aria-pressed={mood === m} onClick={() => setMood(mood === m ? null : m)} className="inline-flex items-center gap-2 text-soft hover:text-paper aria-pressed:text-paper">
+          <button key={m} aria-pressed={mood === m} onClick={() => setMood(mood === m ? null : m)} className="tap inline-flex items-center gap-2 text-soft hover:text-paper aria-pressed:text-paper">
             <span className="size-2 rounded-full" style={{ background: MOOD_COLOR[m] }} />
             <span className="ul" aria-pressed={mood === m}>{label(m)}</span>
           </button>
@@ -133,7 +139,7 @@ export function Shelf({ books, next }: { books: ShelfBook[]; next: UpNext | null
                     <span key={m} className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full" style={{ background: MOOD_COLOR[m] }} />{label(m)}</span>
                   ))}
                 </p>
-                <button aria-label={`Delete ${b.title}`} onClick={() => { setDoomed(b); setError(""); dialog.current?.showModal(); }} className="-m-1.5 shrink-0 p-1.5 text-soft transition-colors hover:text-romantic">
+                <button aria-label={`Delete ${b.title}`} onClick={() => { setDoomed(b); setError(""); dialog.current?.showModal(); }} className="-my-3 -mr-3 grid size-11 shrink-0 place-items-center text-soft transition-colors hover:text-romantic">
                   <Trash2 size={15} />
                 </button>
               </div>
@@ -143,7 +149,7 @@ export function Shelf({ books, next }: { books: ShelfBook[]; next: UpNext | null
       ) : (
         <div className="py-20 text-center text-soft">
           <p>No book matches that.</p>
-          <button onClick={() => { setQuery(""); setStatus("all"); setMood(null); }} className="ul mt-3 text-paper">Show all books</button>
+          <button onClick={() => { setQuery(""); setStatus("all"); setMood(null); }} className="ul tap mt-3 text-paper">Show all books</button>
         </div>
       )}
 
@@ -152,8 +158,8 @@ export function Shelf({ books, next }: { books: ShelfBook[]; next: UpNext | null
         <p className="mt-2 text-sm text-soft">The book and your place in it are removed for good. The file on your device stays.</p>
         <p role="alert" className="mt-2 text-sm text-romantic">{error}</p>
         <div className="mt-5 flex items-center justify-end gap-6 text-sm">
-          <button autoFocus onClick={() => dialog.current?.close()} className="ul">Keep it</button>
-          <button disabled={busy} onClick={remove} className="ul text-romantic">{busy ? "Deleting…" : "Delete book"}</button>
+          <button autoFocus onClick={() => dialog.current?.close()} className="ul tap">Keep it</button>
+          <button disabled={busy} onClick={remove} className="ul tap text-romantic">{busy ? "Deleting…" : "Delete book"}</button>
         </div>
       </dialog>
     </main>

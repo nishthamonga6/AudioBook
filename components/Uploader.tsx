@@ -149,7 +149,7 @@ export function Uploader() {
             <p className="mt-4 flex items-center gap-3 text-sm text-soft">
               <span className="truncate">{file.name}</span>
               <span className="shrink-0">{file.size < 104858 ? `${Math.ceil(file.size / 1024)} KB` : `${(file.size / 1048576).toFixed(1)} MB`}</span>
-              {!busy && <button type="button" onClick={clear} aria-label="Remove this file" className="-m-1.5 shrink-0 p-1.5 hover:text-paper"><X size={15} /></button>}
+              {!busy && <button type="button" onClick={clear} aria-label="Remove this file" className="-m-3 grid size-11 shrink-0 place-items-center hover:text-paper"><X size={15} /></button>}
             </p>
             <div className="mt-auto pt-8">
               {busy ? (

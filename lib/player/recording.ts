@@ -44,13 +44,18 @@ export function timeOf({ cues, seconds }: Pick<ChapterAudio, "cues" | "seconds">
 }
 
 /** Fetches a finished recording. It comes in parts, because Vercel cannot send it whole. */
-export async function loadRecording(chapterId: string, { make, pieces, size }: ChapterAudio): Promise<Blob> {
+export async function loadRecording(chapterId: string, { make, pieces, size }: ChapterAudio, onProgress?: (part: number) => void): Promise<Blob> {
+  let done = 0;
   const parts = await Promise.all(
     Array.from({ length: pieces }, async (_, index) => {
       for (let tries = 1; ; tries++) {
         const res = await fetch(`/api/chapters/${chapterId}/audio?make=${make}&index=${index}`).catch(() => null);
-        if (res?.ok) return res.blob();
-        if (tries === 3 || (res && res.status < 500)) throw new Error("The recording did not load.");
+        const part = res?.ok ? await res.blob().catch(() => null) : null; // the connection can also drop halfway
+        if (part) {
+          onProgress?.(++done / pieces);
+          return part;
+        }
+        if (tries === 3 || (res && !res.ok && res.status < 500)) throw new Error("The recording did not load.");
         await new Promise((r) => setTimeout(r, tries * 1000));
       }
     }),

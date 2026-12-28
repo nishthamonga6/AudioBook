@@ -12,7 +12,7 @@ export default async function LibraryPage() {
   return (
     <>
       <Header name={name} />
-      <Shelf books={books} next={next} />
+      <Shelf userId={userId} books={books} next={next} />
     </>
   );
 }

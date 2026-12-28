@@ -37,7 +37,7 @@ export function Recording({ chapter, chapters, canMake, handheld, cast, onChange
   const missing = chapters.filter((c) => !c.recorded);
   const at = work.queue.indexOf(chapter.id);
   const making = chapters.find((c) => c.id === work.queue[0]);
-  const link = "ul min-h-11 text-soft hover:text-paper";
+  const link = "ul tap text-soft hover:text-paper";
   async function remove() {
     setError("");
     await api(`/api/chapters/${chapter.id}/audio`, "DELETE").then(() => onChange(chapter.id, false), (e: Error) => setError(e.message));
@@ -58,7 +58,7 @@ export function Recording({ chapter, chapters, canMake, handheld, cast, onChange
           </p>
         </div>
       )}
-      <div className="mt-1 flex flex-wrap gap-x-6">
+      <div className="mt-4 flex flex-wrap gap-x-6 gap-y-6">
         {!chapter.recorded && at < 0 && <button className={link} onClick={() => maker.add([chapter.id], cast)}>Record for all devices</button>}
         {missing.length > 1 && missing.some((c) => !work.queue.includes(c.id)) && (
           <button className={link} onClick={() => maker.add(missing.map((c) => c.id), cast)}>Record all {missing.length} chapters</button>

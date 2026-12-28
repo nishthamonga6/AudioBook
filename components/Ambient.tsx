@@ -57,15 +57,15 @@ export function Ambient({ score, playing }: { score: Score; playing: boolean }) 
   const { Icon, name } = SOUNDS.find((s) => s.id === sound)!;
   return (
     <div ref={box} className="relative">
-      <button onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`Ambient sound: ${name}`} className={`group inline-flex items-center gap-2 py-2 ${sound === "off" || sound === "scene" ? "text-soft hover:text-paper" : "text-butter"}`}>
+      <button onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`Ambient sound: ${name}`} className={`group inline-flex items-center min-h-11 gap-2 py-2 ${sound === "off" || sound === "scene" ? "text-soft hover:text-paper" : "text-butter"}`}>
         <Icon size={16} /><span className="ul">{sound === "off" || sound === "scene" ? "Ambience" : name}</span>
       </button>
       {open && (
-        <div className="absolute bottom-full right-0 mb-3 w-52 animate-rise rounded-xl bg-panel p-4 shadow-2xl shadow-black/60 ring-1 ring-line max-sm:-right-16">
-          <ul className="space-y-1">
+        <div className="absolute bottom-full right-0 mb-3 w-52 animate-rise rounded-xl bg-panel p-4 shadow-2xl shadow-black/60 ring-1 ring-line max-sm:-right-9">
+          <ul>
             {SOUNDS.map(({ id, name, Icon }) => (
               <li key={id}>
-                <button aria-pressed={sound === id} onClick={() => { setFailed(false); setSound(id); }} className={`group flex w-full items-center gap-3 py-1.5 ${sound === id ? "text-paper" : "text-soft hover:text-paper"}`}>
+                <button aria-pressed={sound === id} onClick={() => { setFailed(false); setSound(id); }} className={`group flex w-full items-center min-h-11 gap-3 py-1.5 ${sound === id ? "text-paper" : "text-soft hover:text-paper"}`}>
                   <Icon size={16} /><span className="ul" aria-pressed={sound === id}>{name}</span>
                 </button>
               </li>

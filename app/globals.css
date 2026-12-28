@@ -30,7 +30,7 @@
 
 @layer base {
   html { color-scheme: dark; background: var(--color-ink); }
-  body { background: var(--color-ink); color: var(--color-paper); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); background: var(--color-ink); color: var(--color-paper); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
   button, select, summary { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
   :focus-visible { outline: 2px solid var(--color-butter); outline-offset: 3px; border-radius: 4px; }
@@ -45,6 +45,20 @@
   transition: background-size 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), color 0.2s;
   &:hover, .group:hover &, &[aria-current="page"], &[aria-pressed="true"], &[aria-selected="true"] {
     background-size: 100% 1.5px;
+  }
+}
+
+/* A finger needs 44px. This makes the area that reacts bigger without making the button look bigger. */
+@utility tap {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
   }
 }
 
@@ -70,6 +84,7 @@
   color: var(--color-ink);
   font-weight: 600;
   font-size: 0.9rem;
+  min-height: 44px;
   padding: 0.65rem 1.25rem;
   transition: transform 0.2s, background-color 0.2s;
   &:hover:not(:disabled) { background: var(--color-butter); transform: translateY(-1px); }
@@ -89,6 +104,11 @@
 .scrub::-moz-range-track { height: 4px; border-radius: 4px; background: var(--track); }
 .scrub::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--color-paper); transition: transform 0.15s; }
 .scrub::-moz-range-thumb { border: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--color-paper); }
+@media (pointer: coarse) {
+  .scrub { height: 44px; }
+  /* Below 16px an iPhone zooms the page in when you start typing. */
+  input:not([type="range"]) { font-size: max(16px, 1em) !important; }
+}
 .scrub:hover::-webkit-slider-thumb { transform: scale(1.3); }
 
 @media (prefers-reduced-motion: reduce) {

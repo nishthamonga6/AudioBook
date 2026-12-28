@@ -40,11 +40,11 @@ export function Player({ engine, state, segment, tone, score, voices, cast, onVo
   }, [state.status]);
   const total = engine?.timeline.total ?? 0;
   const at = engine?.seconds ?? 0;
-  const icon = "grid size-10 place-items-center text-soft transition-colors hover:text-paper disabled:opacity-35 disabled:hover:text-soft";
+  const icon = "grid size-11 place-items-center text-soft transition-colors hover:text-paper disabled:opacity-35 disabled:hover:text-soft";
   return (
     <section
       aria-label="Audio player"
-      className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-raised px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 sm:px-8 lg:left-[17.5rem]"
+      className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-raised pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1 sm:pl-8 sm:pr-8 lg:left-[17.5rem]"
       style={{ "--tone": tone } as CSSProperties}
     >
       {waiting && !state.notice && (
@@ -55,7 +55,7 @@ export function Player({ engine, state, segment, tone, score, voices, cast, onVo
       {state.notice && (
         <p role="status" className="absolute inset-x-0 bottom-full flex items-center justify-center gap-3 bg-panel px-5 py-2.5 text-center text-sm">
           {state.notice}
-          <button onClick={() => engine?.dismissNotice()} aria-label="Dismiss" className="shrink-0 p-1 text-soft hover:text-paper"><X size={15} /></button>
+          <button onClick={() => engine?.dismissNotice()} aria-label="Dismiss" className="-my-3 grid size-11 shrink-0 place-items-center text-soft hover:text-paper"><X size={15} /></button>
         </p>
       )}
       <div className="flex items-center gap-3 text-xs tabular-nums text-soft">
@@ -114,10 +114,10 @@ export function Player({ engine, state, segment, tone, score, voices, cast, onVo
           <button className={icon} disabled={!hasNext} onClick={onNext} aria-label="Next chapter"><ChevronRight size={20} /></button>
         </div>
 
-        <div className="col-span-2 flex items-center justify-center gap-5 text-sm sm:col-span-1 sm:justify-end">
+        <div className="col-span-2 flex items-center justify-center gap-4 text-sm sm:col-span-1 sm:justify-end">
           <label className="text-soft hover:text-paper">
             <span className="sr-only">Speed</span>
-            <select value={state.speed} disabled={off} onChange={(e) => engine?.setSpeed(Number(e.target.value))} className="bg-transparent py-2 tabular-nums *:bg-raised">
+            <select value={state.speed} disabled={off} onChange={(e) => engine?.setSpeed(Number(e.target.value))} className="min-h-11 min-w-11 bg-transparent py-2 tabular-nums *:bg-raised">
               {SPEEDS.map((s) => <option key={s} value={s}>{s}×</option>)}
             </select>
           </label>

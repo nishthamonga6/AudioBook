@@ -51,6 +51,8 @@ export default async function ReaderPage(props: Props) {
   }));
   return (
     <Reader
+      bookId={book._id.toString()}
+      userId={book.userId.toString()}
       title={book.title}
       chapters={chapters}
       startId={start._id.toString()}

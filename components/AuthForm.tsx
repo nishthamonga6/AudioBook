@@ -33,7 +33,7 @@ export function AuthForm() {
     <>
       <div className="mt-8 flex gap-6 text-sm">
         {(["login", "signup"] as const).map((m) => (
-          <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setError(""); }} className="ul text-soft hover:text-paper aria-pressed:text-paper">
+          <button key={m} type="button" aria-pressed={mode === m} onClick={() => { setMode(m); setError(""); }} className="ul tap text-soft hover:text-paper aria-pressed:text-paper">
             {m === "login" ? "Log in" : "Sign up"}
           </button>
         ))}
@@ -53,7 +53,7 @@ export function AuthForm() {
           <label htmlFor="password">Password{signup && " (8 characters or more)"}</label>
           <div className="relative">
             <input id="password" name="password" type={show ? "text" : "password"} required minLength={signup ? 8 : undefined} autoComplete={signup ? "new-password" : "current-password"} className="field pr-10 text-base text-paper" />
-            <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} className="absolute right-0 top-1/2 -translate-y-1/2 p-2 hover:text-paper">
+            <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} className="absolute right-0 top-1/2 -mr-3 grid size-11 -translate-y-1/2 place-items-center hover:text-paper">
               {show ? <EyeOff size={17} /> : <Eye size={17} />}
             </button>
           </div>

@@ -11,7 +11,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "ambient": "node scripts/make-ambient.mjs"
+    "ambient": "node scripts/make-ambient.mjs",
+    "icons": "tsx scripts/make-icons.mts"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",

@@ -82,6 +82,20 @@ export class NarrationEngine {
     return (this.timeline.starts[index] ?? 0) + (this.timeline.speech[index] ?? 0) * fraction;
   }
 
+  /** Place and length for the lock screen. A recording knows them exactly, other voices are estimated. */
+  get clock() {
+    if (this.state.provider !== "recording" || !this.tape) return { at: this.seconds, total: this.timeline.total };
+    const { audio } = this.tape;
+    const at = this.state.status === "ended" ? audio.seconds : timeOf(audio, this.segments, this.state.index, this.state.fraction);
+    return { at, total: audio.seconds };
+  }
+
+  /** Moves to a moment of that same clock. */
+  goTo(at: number) {
+    if (this.state.provider !== "recording" || !this.tape) return this.seek(at);
+    this.moveTo(lineAt(this.tape.audio, this.segments, Math.min(Math.max(0, at), this.tape.audio.seconds - 0.1)));
+  }
+
   play() {
     if (!this.segments.length) return;
     this.basic = false;
@@ -276,6 +290,7 @@ export class NarrationEngine {
         placed = true;
       };
       audio.onerror = null;
+      audio.onpause = null;
       audio.ontimeupdate = () => {
         if (run === this.run && placed) this.set(lineAt(tape.audio, this.segments, audio.currentTime));
       };
@@ -295,7 +310,12 @@ export class NarrationEngine {
         started,
         new Promise((_, reject) => setTimeout(reject, 15_000, new Error("The recording did not start."))),
       ]);
-      if (run === this.run) this.set({ status: "playing" });
+      if (run !== this.run) return;
+      this.set({ status: "playing" });
+      // A phone call or another app can stop the sound without asking us.
+      audio.onpause = () => {
+        if (run === this.run && audio.paused && !audio.ended) this.pause();
+      };
     } catch (err) {
       if (run !== this.run) return;
       const tap = err instanceof DOMException && err.name === "NotAllowedError";
