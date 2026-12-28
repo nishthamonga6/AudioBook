@@ -52,3 +52,16 @@ test("series: grouped, changed only by the owner, and the next part is offered a
     for (const { id } of [one, two]) await me(`/api/books/${id}`, "DELETE");
   }
 });
+
+test("the picker sees your own books only", { skip }, async () => {
+  const [me, other] = [await person(), await person()];
+  const book = await uploadBook(me, "Picked Privately", [["One", "The wind blows."]]);
+  try {
+    assert.match((await me("/pick")).text, /Picked Privately/);
+    const theirs = (await other("/pick")).text;
+    assert.match(theirs, /Dracula/);
+    assert.doesNotMatch(theirs, /Picked Privately/);
+  } finally {
+    await me(`/api/books/${book.id}`, "DELETE");
+  }
+});

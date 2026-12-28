@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { LibraryBig, Play, Plus, Search, Trash2 } from "lucide-react";
+import { LibraryBig, Play, Plus, Search, Shuffle, Trash2 } from "lucide-react";
 import { KIND } from "@/lib/discover";
 import { api } from "@/lib/api";
 import { removeSaved } from "@/lib/player/offline";
@@ -142,7 +142,8 @@ export function Shelf({ userId, books, next }: { userId: string; books: ShelfBoo
           <Search size={15} className="absolute left-0 top-1/2 -translate-y-1/2 text-soft" />
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search titles" className="field min-h-11 pl-6 text-sm" />
         </label>
-        <Link href="/upload" className="cta sm:ml-auto"><Plus size={16} /> Upload a book</Link>
+        <Link href="/pick" className="group inline-flex min-h-11 items-center gap-2 text-sm text-soft hover:text-paper sm:ml-auto"><Shuffle size={15} /><span className="ul">Pick for me</span></Link>
+        <Link href="/upload" className="cta"><Plus size={16} /> Upload a book</Link>
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-6 pt-2 text-sm">

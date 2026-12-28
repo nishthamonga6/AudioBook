@@ -68,6 +68,10 @@ Tapping a word opens its meaning above the bookmark tools. `/api/dictionary` ask
 
 `lib/series.ts` reads "Book 2 of ..." out of a title and knows the series on Discover; the shelf button on each book changes it (`Book.series`). Books of one series stand together in the library, and the last chapter offers the next part.
 
+## Pick for me
+
+`/pick` asks for a mood and 15, 30 or 60 minutes and suggests one book (`lib/pick.ts`): started books first, then the library, then Discover, with the chapters that fit.
+
 ## Bookmarks and notes
 
 Tapping a sentence opens a sheet to play from there, bookmark it, highlight it or write a note (`components/MarkSheet.tsx`). Each book has a Notes page with Markdown export. Marks are stored per sentence number (`models/Mark.ts`), which depends only on the chapter's text and `lib/analysis/units.ts`: changing how text is cut there would move existing notes.

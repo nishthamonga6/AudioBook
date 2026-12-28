@@ -10,7 +10,7 @@ import { Logo } from "./Logo";
 import { usePopover } from "./usePopover";
 
 const TOP = [["/library", "Library"], ["/discover", "Discover"]];
-const MORE = [["/upload", "Upload"], ["/words", "My words"], ["/saved", "Saved"], ["/account", "Account"]];
+const MORE = [["/pick", "Pick for me"], ["/upload", "Upload"], ["/words", "My words"], ["/saved", "Saved"], ["/account", "Account"]];
 
 /** Without a name there is no login to end: the Saved page also opens without internet. */
 export function Header({ name }: { name?: string }) {

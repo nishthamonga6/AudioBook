@@ -1,10 +1,13 @@
 import "server-only";
 import { Types } from "mongoose";
 import { Book } from "@/models/Book";
+import { Chapter } from "@/models/Chapter";
 import { connectDb } from "./db";
+import { FREE_BOOKS, minutesOf, sizeOf } from "./discover";
+import type { Candidate } from "./pick";
 import { seriesOf } from "./series";
-import { roughSeconds } from "./timeline";
-import type { ShelfBook } from "./types";
+import { minutesFor, roughSeconds } from "./timeline";
+import type { Mood, ShelfBook } from "./types";
 
 interface ChapterSummary {
   n: number;
@@ -100,4 +103,36 @@ export async function loadShelf(userId: string): Promise<{ books: ShelfBook[]; n
     books,
     next: { bookId: pick.id, chapterNumber: chapter.n, chapterTitle: chapter.title, excerpt: tidy(text?.text ?? "") },
   };
+}
+
+/** Everything the mood picker can suggest: unfinished books of this listener, and free books they do not have yet. */
+export async function loadCandidates(userId: string): Promise<Candidate[]> {
+  await connectDb();
+  const books = await Book.find({ userId }).select("title author moodTags freeId").lean();
+  const chapters = await Chapter.find({ bookId: { $in: books.map((b) => b._id) }, narrationBlocked: { $ne: true } })
+    .select("bookId chapterNumber isCompleted lastPositionSeconds wordCount")
+    .sort({ chapterNumber: 1 })
+    .lean();
+  const mine = books.map((b): Candidate => {
+    const all = chapters.filter((c) => c.bookId.equals(b._id));
+    const rest = all.filter((c) => !c.isCompleted);
+    const id = b._id.toString();
+    return {
+      key: id,
+      title: b.title,
+      author: b.author ?? undefined,
+      moods: b.moodTags as Mood[],
+      from: "library",
+      bookId: id,
+      started: rest.length < all.length || rest.some((c) => c.lastPositionSeconds > 0),
+      // What was heard of a chapter does not count any more.
+      left: rest.map((c) => ({ number: c.chapterNumber, minutes: Math.max(1, minutesFor(c.wordCount) - Math.floor(c.lastPositionSeconds / 60)) })),
+    };
+  });
+  const free = FREE_BOOKS.filter((f) => !books.some((b) => b.freeId === f.id)).map((f): Candidate => {
+    const { chapters: count } = sizeOf(f.id);
+    const minutes = Math.max(1, Math.round(minutesOf(f.id) / count));
+    return { key: f.id, title: f.title, author: f.author, moods: [f.mood], from: "discover", freeId: f.id, started: false, left: Array.from({ length: count }, (_, i) => ({ number: i + 1, minutes })) };
+  });
+  return [...mine, ...free];
 }
