@@ -4,6 +4,7 @@ import { AudioPiece } from "@/models/AudioPiece";
 import { Book } from "@/models/Book";
 import { Chapter } from "@/models/Chapter";
 import { Word } from "@/models/Definition";
+import { SmartAnswer } from "@/models/SmartAnswer";
 import { Mark } from "@/models/Mark";
 import { User } from "@/models/User";
 import { toUnits } from "./analysis/units";
@@ -65,6 +66,7 @@ export async function updateStory(userId: string, book: { _id: Types.ObjectId; c
     await Chapter.deleteMany({ _id: { $in: gone } });
   }
   // A saved word may point at a line that moved; the word itself stays.
+  await SmartAnswer.deleteMany({ bookId: book._id, userId });
   await Word.updateMany({ bookId: book._id, userId }, { $unset: { bookId: 1, chapterNumber: 1, line: 1, quote: 1 } });
   await Book.updateOne({ _id: book._id, userId }, { $set: { title, ownWork, totalChapters: rows.length } });
   await settleTellers(book._id);

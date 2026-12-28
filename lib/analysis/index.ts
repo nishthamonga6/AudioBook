@@ -39,9 +39,9 @@ export function analyzeByRules(rawText: string): Analysis {
   return { segments: analyzeWithRules(toUnits(rawText)), source: "rules", blocked: false };
 }
 
-export async function analyzeChapter(rawText: string, teller?: Teller | null): Promise<Analysis> {
+export async function analyzeChapter(rawText: string, teller?: Teller | null, mayAsk = true): Promise<Analysis> {
   const rough = analyzeByRules(rawText);
-  if (!llmProvider()) return rough;
+  if (!mayAsk || !llmProvider()) return rough;
   // Words alone cannot tell a scene from a mention, a rescue or a bystander, so a careful read decides.
   if (rough.blocked) {
     const { cleared, answered } = await clearedByReview(rawText);

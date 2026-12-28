@@ -23,6 +23,8 @@ import type { ChapterData, ChapterMeta, Score, Segment } from "@/lib/types";
 import { Cover } from "./Cover";
 import { INK, MarkSheet } from "./MarkSheet";
 import { MOOD_COLOR } from "./mood";
+import { AiQuestion } from "./AiConsent";
+import { SmartPanel } from "./SmartPanel";
 import { ModeButtons, ModeScreen, type Mode } from "./Modes";
 import { NextBook } from "./NextBook";
 import { Player } from "./Player";
@@ -43,6 +45,8 @@ interface Props {
   /** Open at this sentence, as the Notes page asks for. */
   startAt?: { line: number; play: boolean };
   elevenlabs?: boolean;
+  /** Outside AI services that could be used, and whether the listener has answered about them. */
+  ai?: { companies: string[]; asked: boolean };
   /** Start reading as soon as the chapter is here. */
   play?: boolean;
   /** For a story written here. */
@@ -117,7 +121,7 @@ const Page = memo(function Page({ segments, active, tone, picked, marks, onPick 
   );
 });
 
-export function Reader({ bookId, userId, email, title, chapters: initial, startId, startAt, elevenlabs = false, play = false, editHref, next = null, asleep: slept = null, choices, offline }: Props) {
+export function Reader({ bookId, userId, email, title, chapters: initial, startId, startAt, elevenlabs = false, ai, play = false, editHref, next = null, asleep: slept = null, choices, offline }: Props) {
   const saved = Boolean(offline);
   const cover = useRef<HTMLDivElement>(null);
   const [chapters, setChapters] = useState(initial);
@@ -143,6 +147,9 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
   const [account, setAccount] = useState<Choices>(() => choices ?? keptChoices(bookId));
   const cast = account.cast;
   const [mode, setMode] = useState<Mode | null>(null);
+  const [smart, setSmart] = useState(false);
+  const closeSmart = useCallback(() => setSmart(false), []);
+  const [aiAsked, setAiAsked] = useState(ai?.asked ?? true);
   const [sound, setSound] = useState<Sound>("scene");
   const [asleep, setAsleep] = useState(slept);
   const jumpBack = useRef<Asleep | null>(null);
@@ -456,6 +463,11 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
     jumpBack.current = place;
     open(place.chapterId, true);
   };
+  const answeredAi = (yes: boolean) => {
+    setAiAsked(true);
+    // The better voices come with the next chapter when this one is already being read.
+    if (yes && state.status !== "playing" && state.status !== "loading") setAttempt((n) => n + 1);
+  };
   // Questions and problems are shown on the page itself.
   const stuck = Boolean(data?.ask || data?.blocked || (error && !data));
   useEffect(() => { if (stuck) setMode(null); }, [stuck]);
@@ -570,7 +582,8 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
               </div>
             </section>
           )}
-          {readable && <ModeButtons onOpen={setMode} bedtime={bedtime} />}
+          {readable && <ModeButtons onOpen={setMode} bedtime={bedtime} onSmart={offline ? undefined : () => setSmart(true)} />}
+          {!offline && !aiAsked && ai!.companies.length > 0 && data && !data.ask && !data.needsAi && <AiQuestion companies={ai!.companies} onAnswer={answeredAi} />}
           {!offline && voices && readable && (
             <Recording chapter={chapter} chapters={chapters} canMake={voices.includes("studio")} handheld={handheld} cast={cast} account={email} onChange={setRecorded} />
           )}
@@ -596,6 +609,11 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
           {notes.error && <p role="alert" className="mb-6 text-sm text-romantic">{notes.error} {!notes.marks && <button onClick={notes.reload} className="ul tap ml-2 text-paper">Try again</button>}</p>}
           {data?.ask ? (
             <MatureQuestion onAllowed={() => setAttempt((n) => n + 1)} />
+          ) : data?.needsAi ? (
+            <>
+              <p role="status" className="mb-4 text-sm leading-relaxed text-soft">VoxBook’s own check stopped at this chapter, because it may mix sexual content with someone under 18. Only an AI can look at it more closely, and it is not read out until then.</p>
+              <AiQuestion companies={ai?.companies ?? []} onAnswer={(yes) => { setAiAsked(true); if (yes) setAttempt((n) => n + 1); }} />
+            </>
           ) : data?.blocked && data.source === "rules" ? (
             <p role="status" className="mb-8 rounded-xl bg-panel p-5 text-sm leading-relaxed">
               VoxBook could not finish checking this chapter, so it is not read out yet. <button onClick={() => setAttempt((n) => n + 1)} className="ul tap ml-1 text-butter">Check again</button>
@@ -638,6 +656,12 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
         <ModeScreen
           mode={mode} onClose={() => setMode(null)} engine={engine} state={state} book={title} chapter={chapter.title}
           segment={segment} tone={tone} speaker={talking} sound={sound !== "off"} onSound={(on) => setSound(on ? "scene" : "off")} bedtime={bedtime}
+        />
+      )}
+      {smart && (
+        <SmartPanel
+          bookId={bookId} finished={done} playing={state.status === "playing" || state.status === "loading"} onToggle={engine ? () => engine.toggle() : undefined}
+          colorOf={(name) => personColor(Math.max(0, account.characters.findIndex((c) => c.name === name)))} onConsent={() => setAiAsked(true)} onClose={closeSmart}
         />
       )}
       <Player

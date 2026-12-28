@@ -22,7 +22,7 @@ The app works without any AI keys. Each key you add makes it better:
 | `GEMINI_API_KEY` or `OPENAI_API_KEY` | Word rules guess the speaker and mood | An AI reads the scene. Chapters done by rules are upgraded the next time you open them |
 | `ELEVENLABS_API_KEY` | Free expressive voices made on your computer (Kokoro), or basic device voices where that is not possible | ElevenLabs studio voices. If credits run out mid-chapter, the browser voices take over |
 
-Restart the server after changing `.env.local`. With an AI or ElevenLabs key set, the text of your chapters is sent to that company.
+Restart the server after changing `.env.local`. Text of books is sent to those companies only for people who said yes to it (`User.aiConsent`, `lib/ai-consent.ts`); everybody is asked in the reader and can change it under Account.
 
 ## Put it online with Vercel
 
@@ -81,6 +81,10 @@ The background sounds in `public/ambient` are made by `scripts/make-ambient.mjs`
 ## Stories
 
 `/write` turns typed or pasted text into a private book (`fileType: "story"`, `lib/story.ts`, `/api/stories`). Editing one keeps the recording, notes and place of every chapter whose text did not change (`lib/story-save.ts`). Drafts stay in `localStorage` until saved or logged out.
+
+## The story so far
+
+**Story so far** in the reader has a recap, questions and a character map. They only get chapters marked as finished (`/api/books/[id]/smart`), so nothing later can slip out. The map is counted from the text without AI (`lib/smart.ts`); the rest asks Gemini or OpenAI on the server, after permission, at most 30 times a day per person. Answers are kept in `SmartAnswer` for 90 days.
 
 ## Bookmarks and notes
 

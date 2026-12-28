@@ -125,3 +125,34 @@ test("stories: private, editable, and unchanged chapters keep what belongs to th
     await me(`/api/books/${book}`, "DELETE");
   }
 });
+
+test("the story so far: finished chapters only, owner only, and no text leaves without a yes", { skip }, async () => {
+  const [me, other] = [await person(), await person()];
+  const talk = (a: string, b: string) => `“Where were you?” asked ${a}. “At home,” said ${b}. “I waited,” said ${a}. “I know,” said ${b}.`;
+  const book = await uploadBook(me, "Two parts", [["One", talk("Nora", "Daniel")], ["Two", talk("Nora", "Zelda")]]);
+  const at = `/api/books/${book.id}/smart`;
+  try {
+    assert.equal((await me(at)).body.chapters, 0);
+    assert.equal((await me(at, "POST", { kind: "recap" })).body.code, "nothing");
+    await me(`/api/chapters/${book.chapters[0]}`, "PATCH", { isCompleted: true });
+    const info = (await me(at)).body;
+    assert.equal(info.chapters, 1);
+    assert.equal(info.allowed, false, "nobody has said yes yet");
+    assert.deepEqual(info.map.people.map((p: { name: string }) => p.name).sort(), ["Daniel", "Nora"], "Zelda comes later and is not given away");
+    assert.deepEqual([info.map.links[0].a, info.map.links[0].b], ["Daniel", "Nora"]);
+    const refused = await me(at, "POST", { kind: "recap" });
+    assert.ok(["ask_first", "no_key"].includes(refused.body.code));
+    assert.equal((await me(at, "POST", { kind: "ask", question: " " })).status, 400);
+    assert.equal((await me(at, "POST", { kind: "ask", question: "x".repeat(301) })).status, 400);
+    assert.equal((await me(at, "POST", { kind: "everything" })).status, 400);
+    const voice = await me(`/api/synthesize?chapterId=${book.chapters[0]}&segment=0&v=1`);
+    assert.ok([403, 501].includes(voice.status), "no text to a voice company either");
+    assert.notEqual((await openChapter(me, book.chapters[0])).body.source, "llm");
+    assert.equal((await other(at)).status, 404);
+    assert.equal((await other(at, "POST", { kind: "recap" })).status, 404);
+    assert.equal((await fetch(URL_ + at)).status, 401);
+    await me("/api/account", "PATCH", { aiConsent: false });
+  } finally {
+    await me(`/api/books/${book.id}`, "DELETE");
+  }
+});

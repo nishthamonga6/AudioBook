@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
-import { Car, Clapperboard, LoaderCircle, Moon, Music, Pause, Play, RotateCcw, RotateCw, VolumeOff, X } from "lucide-react";
+import { Car, Clapperboard, History, LoaderCircle, Moon, Music, Pause, Play, RotateCcw, RotateCw, VolumeOff, X } from "lucide-react";
 import { BED_TIMES, FADE_MS } from "@/lib/player/bedtime";
 import type { NarrationEngine, PlayerState } from "@/lib/player/engine";
 import type { Segment } from "@/lib/types";
@@ -10,14 +10,15 @@ export type Mode = "cinema" | "drive" | "bedtime";
 const MODES: [Mode, string, typeof Car][] = [["cinema", "Cinema", Clapperboard], ["drive", "Drive", Car], ["bedtime", "Bedtime", Moon]];
 const minutes = (ms: number) => Math.max(1, Math.ceil(ms / 60_000));
 
-export function ModeButtons({ onOpen, bedtime }: { onOpen: (m: Mode) => void; bedtime: Bedtime }) {
+export function ModeButtons({ onOpen, bedtime, onSmart }: { onOpen: (m: Mode) => void; bedtime: Bedtime; onSmart?: () => void }) {
   return (
-    <div role="group" aria-label="Listening modes" className="mb-8 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+    <div role="group" aria-label="Listening modes and recap" className="mb-8 flex flex-wrap gap-x-6 gap-y-1 text-sm">
       {MODES.map(([mode, name, Icon]) => (
         <button key={mode} onClick={() => onOpen(mode)} className={`group inline-flex min-h-11 items-center gap-2 ${mode === "bedtime" && bedtime.left !== null ? "text-butter" : "text-soft hover:text-paper"}`}>
           <Icon size={16} /><span className="ul">{name}{mode === "bedtime" && bedtime.left !== null ? `, ${minutes(bedtime.left)} min left` : ""}</span>
         </button>
       ))}
+      {onSmart && <button onClick={onSmart} className="group inline-flex min-h-11 items-center gap-2 text-soft hover:text-paper"><History size={16} /><span className="ul">Story so far</span></button>}
     </div>
   );
 }

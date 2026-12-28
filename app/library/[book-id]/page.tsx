@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { isValidObjectId } from "mongoose";
 import { notFound } from "next/navigation";
 import { Reader } from "@/components/Reader";
+import { aiCompanies, mayUseAi } from "@/lib/ai-consent";
 import { requireSession } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { choicesOf } from "@/lib/full-cast";
@@ -37,7 +38,7 @@ export default async function ReaderPage(props: Props) {
     .sort({ chapterNumber: 1 })
     .lean();
   if (!rows.length) notFound();
-  const user = await User.findById(book.userId).select("email voice").lean();
+  const user = await User.findById(book.userId).select("email voice aiConsent").lean();
 
   const series = seriesOf(book);
   const shelf = series ? await Book.find({ userId: book.userId }).select("title series freeId").lean() : [];
@@ -72,7 +73,8 @@ export default async function ReaderPage(props: Props) {
       startId={start._id.toString()}
       startAt={Number.isInteger(line) && line >= 0 && start.chapterNumber === wanted ? { line, play: query.play === "1" } : undefined}
       play={query.play === "1"}
-      elevenlabs={hasElevenLabs()}
+      elevenlabs={hasElevenLabs() && mayUseAi(user)}
+      ai={{ companies: aiCompanies(), asked: typeof user?.aiConsent === "boolean" }}
       editHref={book.fileType === "story" ? `/write?book=${book._id}` : undefined}
       next={next}
       asleep={book.asleep?.chapterId ? { chapterId: book.asleep.chapterId.toString(), seconds: book.asleep.seconds ?? 0 } : null}

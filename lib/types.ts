@@ -93,6 +93,8 @@ export interface ChapterData {
   blocked: boolean;
   /** A mature chapter, and the account has not said yet that those are allowed. Comes without the text. */
   ask?: boolean;
+  /** Stopped by the word rules, and only an AI could clear it, which has not been allowed. */
+  needsAi?: boolean;
   audio: ChapterAudio | null;
   source: AnalysisSource | null;
   /** Changes on every new analysis, so cached audio is never stale. */
