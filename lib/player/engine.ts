@@ -1,3 +1,4 @@
+import { AWAKE, type Dim } from "./bedtime";
 import { buildTimeline, locate, type Timeline } from "../timeline";
 import type { ChapterAudio, Segment } from "../types";
 import { lineAt, timeOf } from "./recording";
@@ -42,6 +43,7 @@ export class NarrationEngine {
   private plainVoice = false; // the picked voice stayed silent, so the device chooses
   private unlocked = false;
   private readonly lang: string;
+  private dim = AWAKE; // quieter and slower, on top of the chosen speed
 
   constructor(
     private segments: Segment[],
@@ -141,9 +143,21 @@ export class NarrationEngine {
 
   setSpeed(speed: number) {
     this.set({ speed });
-    if (this.state.provider !== "browser" && this.audio) this.audio.playbackRate = speed;
+    if (this.state.provider !== "browser" && this.audio) this.tune(this.audio);
     // System voices cannot change speed mid-sentence, so carry on from the current word.
     else if (this.active) this.start();
+  }
+
+  /** For the bedtime mode. The device's own voice follows from the next line on. */
+  setDim(dim: Dim) {
+    this.dim = dim;
+    if (this.audio) this.tune(this.audio);
+  }
+
+  /** An iPhone leaves the volume to its buttons and ignores it here. */
+  private tune(audio: HTMLAudioElement) {
+    audio.playbackRate = this.state.speed * this.dim.rate;
+    audio.volume = this.dim.volume;
   }
 
   /** Gets the first line ready before play is pressed. Only for voices that cost nothing. */
@@ -234,7 +248,8 @@ export class NarrationEngine {
     clearInterval(this.ticker);
     this.utterance = null;
     this.set({ fraction: 1 });
-    const { index, speed } = this.state;
+    const { index } = this.state;
+    const speed = this.state.speed * this.dim.rate;
     this.timer = setTimeout(() => {
       if (run !== this.run) return;
       if (index + 1 >= this.segments.length) {
@@ -305,7 +320,8 @@ export class NarrationEngine {
       else place();
       // Play at once: an iPhone loads nothing before that, so waiting for the file first would never end.
       const started = audio.play();
-      audio.playbackRate = audio.defaultPlaybackRate = this.state.speed;
+      this.tune(audio);
+      audio.defaultPlaybackRate = audio.playbackRate; // loading the file resets the speed to this
       await Promise.race([
         started,
         new Promise((_, reject) => setTimeout(reject, 15_000, new Error("The recording did not start."))),
@@ -346,7 +362,7 @@ export class NarrationEngine {
         if (run !== this.run) return;
         audio.currentTime = audio.duration * fraction;
       }
-      audio.playbackRate = this.state.speed;
+      this.tune(audio);
       await audio.play();
       if (run !== this.run) return;
       this.set({ status: "playing" });
@@ -378,7 +394,8 @@ export class NarrationEngine {
       this.set({ status: "paused", notice: "This browser cannot speak. Try Chrome, Edge or Safari." });
       return;
     }
-    const { index, fraction, speed } = this.state;
+    const { index, fraction } = this.state;
+    const speed = this.state.speed * this.dim.rate;
     const segment = this.segments[index];
     const text = segment.text;
     // Resume at the start of a word.
@@ -397,6 +414,7 @@ export class NarrationEngine {
       if (voice) u.voice = voice;
       u.lang = voice?.lang ?? (this.lang === "en" ? "en-US" : this.lang); // plain "en" can turn out British
       u.pitch = pitch;
+      u.volume = this.dim.volume;
       u.rate = Math.min(3, segment.rate * speed);
 
       const from = offset / text.length;

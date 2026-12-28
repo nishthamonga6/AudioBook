@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { BLANK, type MarkData } from "@/lib/marks";
 import { cleanCast, madeWith, personColor, type FullCast } from "@/lib/player/cast";
 import { keepChoices, keptChoices, loadChoices, oldMan, saveChoices, type Choices } from "@/lib/player/choices";
+import { keepAsleep, keptAsleep, type Asleep } from "@/lib/player/bedtime";
 import { basicNote, chooseProvider, deviceOf, type Device } from "@/lib/player/choose";
 import { direct, withScenePauses } from "@/lib/player/direction";
 import { spokenText } from "@/lib/player/heat";
@@ -13,19 +14,23 @@ import { NarrationEngine, type PlayerState, type Provider } from "@/lib/player/e
 import { maker } from "@/lib/player/maker";
 import { showOnLockScreen } from "@/lib/player/lock-screen";
 import { openRecording, removeSaved, savedData, saveProgress } from "@/lib/player/offline";
-import { speaker } from "@/lib/player/speaker";
+import { speaker, unlockSpeaker } from "@/lib/player/speaker";
 import { studioClip, studioReady, studioSupported, warmStudio } from "@/lib/player/studio";
 import { wordAt } from "@/lib/words";
 import type { NextPart } from "@/lib/series";
+import { clock } from "@/lib/timeline";
 import type { ChapterData, ChapterMeta, Score, Segment } from "@/lib/types";
 import { Cover } from "./Cover";
 import { INK, MarkSheet } from "./MarkSheet";
 import { MOOD_COLOR } from "./mood";
+import { ModeButtons, ModeScreen, type Mode } from "./Modes";
 import { NextBook } from "./NextBook";
 import { Player } from "./Player";
 import { isCurrent, Recording } from "./Recording";
 import { MatureQuestion } from "./Mature";
 import { SaveOffline } from "./SaveOffline";
+import type { Sound } from "./Ambient";
+import { useBedtime } from "./useBedtime";
 import { useMarks } from "./useMarks";
 
 interface Props {
@@ -42,6 +47,8 @@ interface Props {
   play?: boolean;
   /** The next part of its series. */
   next?: NextPart | null;
+  /** Where the bedtime mode began to fade last time. */
+  asleep?: Asleep | null;
   /** The voices of this book, from the account. */
   choices?: Choices;
   /** Reading only what is saved on this device, as the Saved page does. */
@@ -108,7 +115,7 @@ const Page = memo(function Page({ segments, active, tone, picked, marks, onPick 
   );
 });
 
-export function Reader({ bookId, userId, email, title, chapters: initial, startId, startAt, elevenlabs = false, play = false, next = null, choices, offline }: Props) {
+export function Reader({ bookId, userId, email, title, chapters: initial, startId, startAt, elevenlabs = false, play = false, next = null, asleep: slept = null, choices, offline }: Props) {
   const saved = Boolean(offline);
   const cover = useRef<HTMLDivElement>(null);
   const [chapters, setChapters] = useState(initial);
@@ -133,6 +140,10 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
   const speed = useRef(1);
   const [account, setAccount] = useState<Choices>(() => choices ?? keptChoices(bookId));
   const cast = account.cast;
+  const [mode, setMode] = useState<Mode | null>(null);
+  const [sound, setSound] = useState<Sound>("scene");
+  const [asleep, setAsleep] = useState(slept);
+  const jumpBack = useRef<Asleep | null>(null);
   const accountRef = useRef(account);
   const sample = useRef<HTMLAudioElement | null>(null);
   const [voices, setVoices] = useState<Provider[] | null>(null); // null while checking the device
@@ -369,8 +380,9 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
       audio.current,
       { able: voices.includes("studio"), ready: studioReady, warm: () => void warmStudio() },
       data.audio && { audio: data.audio, load: () => openRecording(data.id, data.audio!) },
-      { startAt: data.lastPositionSeconds, speed: speed.current, provider: pick(data.id, data.audio, voices) },
+      { startAt: jumpBack.current?.chapterId === data.id ? jumpBack.current.seconds : data.lastPositionSeconds, speed: speed.current, provider: pick(data.id, data.audio, voices) },
     );
+    jumpBack.current = null;
     let stored = Math.round(e.seconds);
     const save = () => {
       const now = Math.round(e.seconds);
@@ -412,6 +424,39 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
       if (engineRef.current === e) engineRef.current = null;
     };
   }, [data, voices, initial, markDone, open, pick]);
+
+  // The bedtime mode: fades, stops, and remembers the place where the fading began.
+  const storeAsleep = useCallback((place: Asleep | null) => {
+    setAsleep(place);
+    keepAsleep(bookId, place);
+    // The server's copy is the one other devices see. Without internet this device's copy has to do.
+    if (!saved) api(`/api/books/${bookId}`, "PATCH", { asleep: place }).then(() => keepAsleep(bookId, null), () => {});
+  }, [bookId, saved]);
+  useEffect(() => setAsleep((a) => a ?? keptAsleep(bookId)), [bookId]);
+  const bedtime = useBedtime({
+    engine,
+    place: () => (engineRef.current ? { chapterId: currentId, seconds: Math.round(engineRef.current.seconds) } : null),
+    onSleep: (place) => {
+      autoplay.current = false;
+      engineRef.current?.pause();
+      if (place) storeAsleep(place);
+      setMode(null);
+    },
+  });
+  const goBack = (place: Asleep) => {
+    storeAsleep(null);
+    if (chapters.find((c) => c.id === place.chapterId)?.isCompleted) markDone(place.chapterId, false); // it ended while they slept
+    if (place.chapterId === currentId && engine) {
+      engine.seek(place.seconds);
+      return engine.play();
+    }
+    unlockSpeaker();
+    jumpBack.current = place;
+    open(place.chapterId, true);
+  };
+  // Questions and problems are shown on the page itself.
+  const stuck = Boolean(data?.ask || data?.blocked || (error && !data));
+  useEffect(() => { if (stuck) setMode(null); }, [stuck]);
 
   const turn = useRef({ previous: null as (() => void) | null, next: null as (() => void) | null });
   useEffect(() => (engine ? showOnLockScreen(engine, { title: chapter.title, book: title, cover: cover.current }, turn.current) : undefined), [engine, chapter.title, title]);
@@ -514,6 +559,16 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
           <p className="mb-8 mt-2 text-sm text-soft">
             Chapter {position + 1} of {chapters.length} · about {chapter.minutes} min
           </p>
+          {asleep && chapters.some((c) => c.id === asleep.chapterId) && (
+            <section aria-label="Bedtime" className="mb-8 animate-rise rounded-xl bg-panel p-4 text-sm">
+              <p>Did you fall asleep? The voice began to fade in {chapters.find((c) => c.id === asleep.chapterId)!.title}, at {clock(asleep.seconds)}.</p>
+              <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+                <button onClick={() => goBack(asleep)} className="cta">Go back to where I fell asleep</button>
+                <button onClick={() => storeAsleep(null)} className="ul tap min-h-11 text-soft hover:text-paper">No, carry on from here</button>
+              </div>
+            </section>
+          )}
+          {readable && <ModeButtons onOpen={setMode} bedtime={bedtime} />}
           {!offline && voices && readable && (
             <Recording chapter={chapter} chapters={chapters} canMake={voices.includes("studio")} handheld={handheld} cast={cast} account={email} onChange={setRecorded} />
           )}
@@ -577,12 +632,21 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
           onClose={closeSheet}
         />
       )}
+      {mode && (
+        <ModeScreen
+          mode={mode} onClose={() => setMode(null)} engine={engine} state={state} book={title} chapter={chapter.title}
+          segment={segment} tone={tone} speaker={talking} sound={sound !== "off"} onSound={(on) => setSound(on ? "scene" : "off")} bedtime={bedtime}
+        />
+      )}
       <Player
         engine={engine}
         state={state}
         segment={segment}
         tone={tone}
         score={score[state.index] ?? "neutral"}
+        sound={sound}
+        onSound={setSound}
+        dim={bedtime.dim.volume}
         voices={[...(data?.audio ? (["recording"] as const) : []), ...(voices ?? [])]}
         cast={cast}
         fixed={saved}

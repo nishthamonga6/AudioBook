@@ -72,6 +72,12 @@ Tapping a word opens its meaning above the bookmark tools. `/api/dictionary` ask
 
 `/pick` asks for a mood and 15, 30 or 60 minutes and suggests one book (`lib/pick.ts`): started books first, then the library, then Discover, with the chapters that fit.
 
+## Cinema, Drive and Bedtime
+
+Three full-screen modes on top of the same player (`components/Modes.tsx`), so nothing stops when one opens, and they work offline. Bedtime (`components/useBedtime.ts`, `lib/player/bedtime.ts`) turns volume and speed down over the last five minutes and stops; `Book.asleep` keeps the place where that began until the reader has answered. An iPhone does not let a page change the volume, so there only the speed goes down and the background sound gets quieter.
+
+The background sounds in `public/ambient` are made by `scripts/make-ambient.mjs` from noise and sine waves, and are released as CC0 1.0 (public domain).
+
 ## Bookmarks and notes
 
 Tapping a sentence opens a sheet to play from there, bookmark it, highlight it or write a note (`components/MarkSheet.tsx`). Each book has a Notes page with Markdown export. Marks are stored per sentence number (`models/Mark.ts`), which depends only on the chapter's text and `lib/analysis/units.ts`: changing how text is cut there would move existing notes.

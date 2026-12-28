@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown } from "lucide-react";
 import { api } from "@/lib/api";
+import { forgetAsleep } from "@/lib/player/bedtime";
 import { forgetChoices } from "@/lib/player/choices";
 import { removeSaved, savedChapters } from "@/lib/player/offline";
 import { Logo } from "./Logo";
@@ -25,6 +26,7 @@ export function Header({ name }: { name?: string }) {
     try {
       await api("/api/auth/logout", "POST");
       forgetChoices();
+      forgetAsleep();
       await removeSaved(() => true); // the next person on this device must not find them
     } catch (err) {
       dialog.current?.showModal();

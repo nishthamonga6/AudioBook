@@ -22,6 +22,8 @@ const bookSchema = new Schema({
   fullCast: { type: Boolean },
   /** Set by the reader (lib/series.ts). Without it, the title decides. An empty name means: not in a series. */
   series: { type: new Schema({ name: String, number: Number }, { _id: false }), default: undefined },
+  /** Where the bedtime mode began to fade, until the reader has been asked about it. */
+  asleep: { type: new Schema({ chapterId: Schema.Types.ObjectId, seconds: Number }, { _id: false }), default: undefined },
   author: { type: String, trim: true },
   /** Which book of lib/discover.ts this is. */
   freeId: { type: String },

@@ -6,7 +6,7 @@ import type { NarrationEngine, PlayerState, Provider } from "@/lib/player/engine
 import { studioProgress } from "@/lib/player/studio";
 import { clock } from "@/lib/timeline";
 import type { Score, Segment } from "@/lib/types";
-import { Ambient } from "./Ambient";
+import { Ambient, type Sound } from "./Ambient";
 import { label, VOICES } from "./mood";
 import { VoiceMenu } from "./VoiceMenu";
 import { Wave } from "./Wave";
@@ -17,6 +17,10 @@ interface Props {
   segment: Segment | undefined;
   tone: string;
   score: Score;
+  sound: Sound;
+  onSound: (s: Sound) => void;
+  /** Turned down by the bedtime mode, 0 to 1. */
+  dim: number;
   voices: Provider[];
   cast: FullCast;
   fixed: boolean;
@@ -34,7 +38,7 @@ interface Props {
 }
 const SPEEDS = [0.75, 0.9, 1, 1.15, 1.25, 1.5, 1.75, 2];
 
-export function Player({ engine, state, segment, tone, score, voices, cast, fixed, castHref, speaker, note, onVoices, onCast, hasPrevious, hasNext, onPrevious, onNext }: Props) {
+export function Player({ engine, state, segment, tone, score, sound, onSound, dim, voices, cast, fixed, castHref, speaker, note, onVoices, onCast, hasPrevious, hasNext, onPrevious, onNext }: Props) {
   const off = !engine;
   const loaded = useSyncExternalStore(studioProgress.subscribe, studioProgress.get, () => null);
   const waiting = state.provider === "studio" && loaded !== null && state.status !== "idle";
@@ -134,7 +138,7 @@ export function Player({ engine, state, segment, tone, score, voices, cast, fixe
             </select>
           </label>
           <VoiceMenu voices={voices} current={state.provider} cast={cast} fixed={fixed} castHref={castHref} disabled={off} onVoices={onVoices} onCast={onCast} />
-          <Ambient score={score} playing={playing || (heard && state.status === "loading")} />
+          <Ambient sound={sound} onSound={onSound} dim={dim} score={score} playing={playing || (heard && state.status === "loading")} />
         </div>
       </div>
     </section>

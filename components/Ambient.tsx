@@ -15,20 +15,25 @@ const SOUNDS = [
 /** The voice is soft in love scenes, so the music steps back too. */
 const QUIETER: Record<string, number> = { "mood-romantic": 0.7, "mood-sensual": 0.75, "mood-neutral": 0.5 };
 const trim = (track: string) => QUIETER[track] ?? 1;
-type Sound = (typeof SOUNDS)[number]["id"];
+export type Sound = (typeof SOUNDS)[number]["id"];
 
 /** Background sound while the book is being read. "Match the scene" plays music for the current scene. */
-export function Ambient({ score, playing }: { score: Score; playing: boolean }) {
-  const [sound, setSound] = useState<Sound>("scene");
+export function Ambient({ score, playing, sound, onSound: setSound, dim }: { score: Score; playing: boolean; sound: Sound; onSound: (s: Sound) => void; dim: number }) {
   const [volume, setVolume] = useState(0.35);
   const { open, setOpen, box } = usePopover();
   const [failed, setFailed] = useState(false);
   const howl = useRef<Howl | null>(null);
-  const level = useRef(volume);
+  const level = useRef(volume * dim);
+  const fail = useRef(setSound);
+  fail.current = setSound;
   const howlTrim = useRef(1);
 
   // Every sound belongs to the reading: it starts with the voice and stops with it.
   const track = !playing || sound === "off" ? null : sound !== "scene" ? sound : `mood-${score}`;
+  useEffect(() => {
+    level.current = volume * dim;
+    howl.current?.volume(level.current * howlTrim.current);
+  }, [volume, dim]);
   const live = useRef(playing);
   live.current = playing;
 
@@ -39,7 +44,7 @@ export function Ambient({ score, playing }: { score: Score; playing: boolean }) 
       src: [`/ambient/${track}.wav`],
       loop: true,
       volume: 0,
-      onloaderror: () => { setFailed(true); setSound("off"); },
+      onloaderror: () => { setFailed(true); fail.current("off"); },
     });
     h.play();
     h.fade(0, level.current * trim(track), slow);
@@ -74,7 +79,7 @@ export function Ambient({ score, playing }: { score: Score; playing: boolean }) 
           <input
             type="range" min={0} max={1} step={0.05} value={volume} aria-label="Ambient volume" className="scrub mt-3"
             style={{ "--at": `${volume * 100}%` } as React.CSSProperties}
-            onChange={(e) => { const v = Number(e.target.value); setVolume(v); level.current = v; howl.current?.volume(v * howlTrim.current); }}
+            onChange={(e) => setVolume(Number(e.target.value))}
           />
           {!playing && sound !== "off" && <p className="mt-2 text-xs text-soft">Starts when you press play.</p>}
           {failed && <p role="alert" className="mt-2 text-xs text-romantic">That sound did not load.</p>}

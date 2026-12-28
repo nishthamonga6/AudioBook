@@ -74,6 +74,7 @@ export default async function ReaderPage(props: Props) {
       play={query.play === "1"}
       elevenlabs={hasElevenLabs()}
       next={next}
+      asleep={book.asleep?.chapterId ? { chapterId: book.asleep.chapterId.toString(), seconds: book.asleep.seconds ?? 0 } : null}
       choices={choicesOf(book, user?.voice)}
     />
   );

@@ -65,3 +65,22 @@ test("the picker sees your own books only", { skip }, async () => {
     await me(`/api/books/${book.id}`, "DELETE");
   }
 });
+
+test("bedtime: the place is kept for the owner, and only inside the book", { skip }, async () => {
+  const [me, other] = [await person(), await person()];
+  const book = await uploadBook(me, "Sleepy", [["One", "The wind blows."]]);
+  const second = await uploadBook(me, "Awake", [["One", "The wind blows."]]);
+  try {
+    const asleep = { chapterId: book.chapters[0], seconds: 12 };
+    const at = `/api/books/${book.id}`;
+    assert.equal((await other(at, "PATCH", { asleep })).status, 404);
+    assert.equal((await me(at, "PATCH", { asleep: { ...asleep, chapterId: second.chapters[0] } })).status, 400);
+    assert.equal((await me(at, "PATCH", { asleep: { ...asleep, seconds: -1 } })).status, 400);
+    assert.equal((await me(at, "PATCH", { asleep })).status, 200);
+    assert.match((await me(`/library/${book.id}`)).text, /\\"asleep\\":\{\\"chapterId\\":\\"[a-f0-9]{24}\\",\\"seconds\\":12/);
+    assert.equal((await me(at, "PATCH", { asleep: null })).status, 200);
+    assert.match((await me(`/library/${book.id}`)).text, /\\"asleep\\":null/);
+  } finally {
+    for (const { id } of [book, second]) await me(`/api/books/${id}`, "DELETE");
+  }
+});
