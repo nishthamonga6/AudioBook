@@ -1,4 +1,5 @@
 import { api } from "../api";
+import { isSilent } from "../upload-limit";
 import type { ChapterData, ChapterMeta } from "../types";
 import { loadRecording } from "./recording";
 
@@ -130,7 +131,7 @@ export async function savedData(id: string): Promise<ChapterData | null> {
   const saved = await run<SavedChapter>(["chapters"], "readonly", (s) => s("chapters").get(id)).catch(() => undefined);
   if (!saved) return null;
   const progress = await savedProgress(id);
-  return { ...saved.data, lastPositionSeconds: progress?.lastPositionSeconds ?? 0 };
+  return { ...saved.data, audio: isSilent(saved.data.audio) ? null : saved.data.audio, lastPositionSeconds: progress?.lastPositionSeconds ?? 0 };
 }
 
 export const savedProgress = (id: string) => run<StoredProgress>(["progress"], "readonly", (s) => s("progress").get(id)).catch(() => undefined);

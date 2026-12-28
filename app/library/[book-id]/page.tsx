@@ -5,6 +5,7 @@ import { Reader } from "@/components/Reader";
 import { requireSession } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { fullCast } from "@/lib/player/cast";
+import { isSilent } from "@/lib/upload-limit";
 import { minutesFor } from "@/lib/timeline";
 import { hasElevenLabs } from "@/lib/tts/elevenlabs";
 import type { ChapterMeta } from "@/lib/types";
@@ -32,7 +33,7 @@ export default async function ReaderPage(props: Props) {
   const book = await findBook(props);
   if (!book) notFound();
   const rows = await Chapter.find({ bookId: book._id })
-    .select("chapterNumber title isCompleted wordCount lastPositionSeconds audio.make audio.made audioOff")
+    .select("chapterNumber title isCompleted wordCount lastPositionSeconds audio.make audio.made audio.size audio.seconds audioOff")
     .sort({ chapterNumber: 1 })
     .lean();
   if (!rows.length) notFound();
@@ -51,7 +52,7 @@ export default async function ReaderPage(props: Props) {
     chapterNumber: c.chapterNumber,
     title: c.title,
     isCompleted: c.isCompleted,
-    recorded: Boolean(c.audio?.make),
+    recorded: Boolean(c.audio?.make) && !isSilent(c.audio),
     made: c.audio?.made ?? undefined,
     audioOff: c.audioOff ?? undefined,
     minutes: minutesFor(c.wordCount),
