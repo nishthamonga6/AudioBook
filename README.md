@@ -52,6 +52,10 @@ VoxBook can be installed from the browser's menu (on an iPhone: Safari, Share, A
 
 Lock screen controls work for recorded and expressive voices, not for the Basic voice.
 
+## Bookmarks and notes
+
+Tapping a sentence opens a sheet to play from there, bookmark it, highlight it or write a note (`components/MarkSheet.tsx`). Each book has a Notes page with Markdown export. Marks are stored per sentence number (`models/Mark.ts`), which depends only on the chapter's text and `lib/analysis/units.ts`: changing how text is cut there would move existing notes.
+
 ## Commands
 
 | Command | What it does |
