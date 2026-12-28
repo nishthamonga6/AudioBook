@@ -206,7 +206,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
       }
       if (!live) return;
       setVoices([...(elevenlabs ? (["elevenlabs"] as const) : []), ...(studio ? (["studio"] as const) : []), "browser"]);
-      if (studio && (accountRef.current.type ?? "studio") === "studio" && !elevenlabs) void warmStudio(true);
+      if (studio && (accountRef.current.type ?? "studio") === "studio") void warmStudio(true);
     });
     return () => { live = false; };
   }, [elevenlabs, saved, bookId, adopt]);
@@ -360,7 +360,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
   const setRecorded = useCallback((id: string, made: string | null) => setChapters((list) => list.map((c) => (c.id === id ? { ...c, recorded: made !== null, made: made ?? undefined, audioOff: made === null } : c))), []);
   const old = !saved && Boolean(data?.audio && data.audio.made !== madeWith(cast, chapter.speakers));
   // A phone's own voice sounds nothing like the cast, so say how to get the real one and watch for it.
-  const unable = !saved && !elevenlabs && voices !== null && !voices.includes("studio");
+  const unable = !saved && !(elevenlabs && account.type === "elevenlabs") && voices !== null && !voices.includes("studio");
   const readable = Boolean(data && !data.blocked && !data.ask);
   const waiting = unable && readable && !data?.audio;
   const watching = waiting || (unable && old);

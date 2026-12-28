@@ -20,7 +20,7 @@ The app works without any AI keys. Each key you add makes it better:
 | Key | Without it | With it |
 | --- | --- | --- |
 | `GEMINI_API_KEY` or `OPENAI_API_KEY` | Word rules guess the speaker and mood | An AI reads the scene. Chapters done by rules are upgraded the next time you open them |
-| `ELEVENLABS_API_KEY` | Free expressive voices made on your computer (Kokoro), or basic device voices where that is not possible | ElevenLabs studio voices. If credits run out mid-chapter, the browser voices take over |
+| `ELEVENLABS_API_KEY` | Free expressive voices made on your computer (Kokoro), or basic device voices where that is not possible | ElevenLabs studio voices, for whoever picks them under Voices. The key needs the Text to Speech permission; one that does not work is ignored. If credits run out mid-chapter, the browser voices take over |
 
 Restart the server after changing `.env.local`. Text of books is sent to those companies only for people who said yes to it (`User.aiConsent`, `lib/ai-consent.ts`); everybody is asked in the reader and can change it under Account.
 

@@ -20,7 +20,7 @@ export default async function AccountPage() {
         <h1 className="font-display text-2xl font-semibold tracking-tight">Account</h1>
         <p className="mb-8 mt-2 text-sm text-soft [overflow-wrap:anywhere]">{user?.email}</p>
         <MatureSetting initial={user?.mature ?? false} />
-        <AiSetting companies={aiCompanies()} initial={mayUseAi(user)} />
+        <AiSetting companies={await aiCompanies()} initial={mayUseAi(user)} />
       </main>
     </>
   );

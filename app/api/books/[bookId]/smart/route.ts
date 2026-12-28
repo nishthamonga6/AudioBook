@@ -47,7 +47,7 @@ export function GET(_req: Request, { params }: Context) {
       chapters: read.length,
       skipped,
       map: await mapOf(userId, book._id, read),
-      company: llmProvider() ? aiCompanies()[0] : null,
+      company: llmProvider() ? (await aiCompanies())[0] : null,
       allowed: mayUseAi(user),
     } satisfies SmartInfo);
   });

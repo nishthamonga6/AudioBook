@@ -23,6 +23,15 @@ test("without a recording: Studio where it works, Basic only as the last choice"
   assert.equal(chooseProvider({ ...laptop, recording: null, type: "elevenlabs" }), "studio");
 });
 
+test("ElevenLabs is only used when somebody picked it", () => {
+  const paid = { studio: false, elevenlabs: true };
+  assert.equal(chooseProvider({ ...paid, recording: null }), "browser");
+  assert.equal(chooseProvider({ ...paid, studio: true, recording: null }), "studio");
+  assert.equal(chooseProvider({ ...paid, recording: "outdated" }), "recording");
+  assert.equal(chooseProvider({ ...paid, recording: null, type: "elevenlabs" }), "elevenlabs");
+  assert.equal(chooseProvider({ ...paid, recording: null, byHand: "elevenlabs" }), "elevenlabs");
+});
+
 test("an outdated recording is replaced on a laptop, but beats Basic on a phone", () => {
   assert.equal(chooseProvider({ ...laptop, recording: "outdated" }), "studio");
   assert.equal(chooseProvider({ ...phone, recording: "outdated" }), "recording");

@@ -10,7 +10,6 @@ import { nextPart, seriesOf } from "@/lib/series";
 import { mayShare } from "@/lib/together";
 import { isSilent } from "@/lib/upload-limit";
 import { minutesFor } from "@/lib/timeline";
-import { hasElevenLabs } from "@/lib/tts/elevenlabs";
 import type { ChapterMeta } from "@/lib/types";
 import { Book } from "@/models/Book";
 import { Chapter } from "@/models/Chapter";
@@ -40,6 +39,7 @@ export default async function ReaderPage(props: Props) {
     .sort({ chapterNumber: 1 })
     .lean();
   if (!rows.length) notFound();
+  const companies = await aiCompanies();
   const user = await User.findById(book.userId).select("email voice aiConsent").lean();
 
   const series = seriesOf(book);
@@ -75,8 +75,8 @@ export default async function ReaderPage(props: Props) {
       startId={start._id.toString()}
       startAt={Number.isInteger(line) && line >= 0 && start.chapterNumber === wanted ? { line, play: query.play === "1" } : undefined}
       play={query.play === "1"}
-      elevenlabs={hasElevenLabs() && mayUseAi(user)}
-      ai={{ companies: aiCompanies(), asked: typeof user?.aiConsent === "boolean" }}
+      elevenlabs={companies.includes("ElevenLabs") && mayUseAi(user)}
+      ai={{ companies, asked: typeof user?.aiConsent === "boolean" }}
       editHref={book.fileType === "story" ? `/write?book=${book._id}` : undefined}
       canShare={mayShare(book)}
       next={next}

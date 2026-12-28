@@ -28,12 +28,15 @@ interface Situation {
   /** Picked in the menu during this visit, over the usual order. */
   byHand?: Provider | null;
 }
-/** The synced recording first, then voices this device can make, and its own basic voice last. */
+/**
+ * The synced recording first, then voices this device can make, and its own basic voice last. ElevenLabs is never
+ * chosen by itself: it costs credits, and its people sound different from the ones on the laptop.
+ */
 export function chooseProvider({ recording, studio, elevenlabs, type, byHand }: Situation): Provider {
   const able: Record<Provider, boolean> = { recording: Boolean(recording), studio, elevenlabs, browser: true };
   if (byHand && able[byHand]) return byHand;
   // An outdated recording still beats a voice that sounds like somebody else entirely.
-  if (recording === "current" || (recording && !studio && !elevenlabs)) return "recording";
+  if (recording === "current" || (recording && !studio && !(elevenlabs && type === "elevenlabs"))) return "recording";
   if (type && able[type]) return type;
-  return elevenlabs ? "elevenlabs" : studio ? "studio" : "browser";
+  return studio ? "studio" : "browser";
 }

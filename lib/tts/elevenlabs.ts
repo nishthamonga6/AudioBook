@@ -4,6 +4,27 @@ import type { Mood, Pov, Segment } from "../types";
 const API = "https://api.elevenlabs.io";
 export const hasElevenLabs = () => Boolean(process.env.ELEVENLABS_API_KEY);
 
+let checked: { key: string; works: boolean; until: number } | null = null;
+/**
+ * Whether the key may really make speech. A key can be wrong, or made without that permission. Asked with an empty
+ * text: a good key gets an answer about the text, a bad one about the key, and neither costs credits.
+ */
+export async function elevenLabsWorks(): Promise<boolean> {
+  const key = process.env.ELEVENLABS_API_KEY;
+  if (!key) return false;
+  if (checked?.key === key && checked.until > Date.now()) return checked.works;
+  const res = await fetch(`${API}/v1/text-to-speech/${DEFAULT_VOICES.narrator}`, {
+    method: "POST",
+    headers: { "xi-api-key": key, "Content-Type": "application/json" },
+    body: JSON.stringify({ text: "", model_id: process.env.ELEVENLABS_MODEL || "eleven_v4" }),
+    signal: AbortSignal.timeout(2500),
+  }).catch(() => null);
+  const body = res ? await res.text().catch(() => "") : "";
+  const works = Boolean(res && res.status < 500 && res.status !== 401 && res.status !== 403 && !/authentication_error|api_key/.test(body));
+  checked = { key, works, until: Date.now() + (works ? 60 : res ? 10 : 1) * 60_000 };
+  return works;
+}
+
 // ElevenLabs' own replacements for George, Brian and Sarah, which expire on 31 December 2026.
 const DEFAULT_VOICES: Record<Pov, string> = {
   narrator: "6WwXjDDEMyNmFG95zycZ", // Eldrin
