@@ -10,7 +10,7 @@ export type Mode = "cinema" | "drive" | "bedtime";
 const MODES: [Mode, string, typeof Car][] = [["cinema", "Cinema", Clapperboard], ["drive", "Drive", Car], ["bedtime", "Bedtime", Moon]];
 const minutes = (ms: number) => Math.max(1, Math.ceil(ms / 60_000));
 
-export function ModeButtons({ onOpen, bedtime, onSmart }: { onOpen: (m: Mode) => void; bedtime: Bedtime; onSmart?: () => void }) {
+export function ModeButtons({ onOpen, bedtime, onSmart, children }: { onOpen: (m: Mode) => void; bedtime: Bedtime; onSmart?: () => void; children?: ReactNode }) {
   return (
     <div role="group" aria-label="Listening modes and recap" className="mb-8 flex flex-wrap gap-x-6 gap-y-1 text-sm">
       {MODES.map(([mode, name, Icon]) => (
@@ -19,6 +19,7 @@ export function ModeButtons({ onOpen, bedtime, onSmart }: { onOpen: (m: Mode) =>
         </button>
       ))}
       {onSmart && <button onClick={onSmart} className="group inline-flex min-h-11 items-center gap-2 text-soft hover:text-paper"><History size={16} /><span className="ul">Story so far</span></button>}
+      {children}
     </div>
   );
 }

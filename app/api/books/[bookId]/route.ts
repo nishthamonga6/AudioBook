@@ -6,6 +6,7 @@ import { AudioPiece } from "@/models/AudioPiece";
 import { Book } from "@/models/Book";
 import { Chapter } from "@/models/Chapter";
 import { Word } from "@/models/Definition";
+import { Room } from "@/models/Room";
 import { SmartAnswer } from "@/models/SmartAnswer";
 import { Mark } from "@/models/Mark";
 
@@ -33,6 +34,7 @@ export function PATCH(req: Request, { params }: Context) {
 export function DELETE(_req: Request, { params }: Context) {
   return handleUser(async ({ userId }) => {
     const book = await ownedBook(userId, (await params).bookId);
+    await Room.deleteMany({ bookId: book._id });
     await SmartAnswer.deleteMany({ bookId: book._id, userId });
     await AudioPiece.deleteMany({ bookId: book._id, userId });
     await Mark.deleteMany({ bookId: book._id, userId });

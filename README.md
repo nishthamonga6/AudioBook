@@ -86,6 +86,10 @@ The background sounds in `public/ambient` are made by `scripts/make-ambient.mjs`
 
 **Story so far** in the reader has a recap, questions and a character map. They only get chapters marked as finished (`/api/books/[id]/smart`), so nothing later can slip out. The map is counted from the text without AI (`lib/smart.ts`); the rest asks Gemini or OpenAI on the server, after permission, at most 30 times a day per person. Answers are kept in `SmartAnswer` for 90 days.
 
+## Listening together
+
+The host opens a room from the reader and sends the link (`/together/[code]`, `models/Room.ts`). The code is random and is the only way in; guests also need an account. Pages ask every two seconds where the host is (`lib/together.ts`), so no separate server is needed. Only free books and stories the host says they wrote can be shared (`mayShare`), and that is checked on every request; uploads never. Guests get text and recordings only through the room, and only while it is open. A room ends when the host closes it, or six hours after the host was last there.
+
 ## Bookmarks and notes
 
 Tapping a sentence opens a sheet to play from there, bookmark it, highlight it or write a note (`components/MarkSheet.tsx`). Each book has a Notes page with Markdown export. Marks are stored per sentence number (`models/Mark.ts`), which depends only on the chapter's text and `lib/analysis/units.ts`: changing how text is cut there would move existing notes.

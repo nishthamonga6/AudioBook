@@ -7,6 +7,7 @@ import { requireSession } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { choicesOf } from "@/lib/full-cast";
 import { nextPart, seriesOf } from "@/lib/series";
+import { mayShare } from "@/lib/together";
 import { minutesFor } from "@/lib/timeline";
 import { hasElevenLabs } from "@/lib/tts/elevenlabs";
 import type { ChapterMeta } from "@/lib/types";
@@ -76,6 +77,7 @@ export default async function ReaderPage(props: Props) {
       elevenlabs={hasElevenLabs() && mayUseAi(user)}
       ai={{ companies: aiCompanies(), asked: typeof user?.aiConsent === "boolean" }}
       editHref={book.fileType === "story" ? `/write?book=${book._id}` : undefined}
+      canShare={mayShare(book)}
       next={next}
       asleep={book.asleep?.chapterId ? { chapterId: book.asleep.chapterId.toString(), seconds: book.asleep.seconds ?? 0 } : null}
       choices={choicesOf(book, user?.voice)}

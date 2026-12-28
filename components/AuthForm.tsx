@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { api } from "@/lib/api";
+import { safeNext } from "@/lib/together";
 
 type Mode = "login" | "signup";
 
@@ -20,7 +21,7 @@ export function AuthForm() {
     setError("");
     try {
       await api(`/api/auth/${mode}`, "POST", data);
-      router.replace(mode === "signup" ? "/discover" : "/library");
+      router.replace(safeNext(new URLSearchParams(location.search).get("next")) ?? (mode === "signup" ? "/discover" : "/library"));
       router.refresh();
     } catch (err) {
       setError((err as Error).message);

@@ -156,3 +156,71 @@ test("the story so far: finished chapters only, owner only, and no text leaves w
     await me(`/api/books/${book.id}`, "DELETE");
   }
 });
+
+test("listening together: free books and own stories only, the host leads, a closed room is closed", { skip }, async () => {
+  const [host, guest] = [await person(), await person()];
+  const upload = await uploadBook(host, "Private upload", [["One", "The wind blows."]]);
+  const story = (await host("/api/stories", "POST", { title: "Mine", text: "# One\n\nThe wind blows.\n\n# Two\n\nThey were thirty. She was naked, moaning softly.", ownWork: true })).body.id;
+  const borrowed = (await host("/api/stories", "POST", { title: "Not mine", text: "The wind blows." })).body.id;
+  try {
+    const [one, two] = await chapterIds(host, story);
+    const [other] = await chapterIds(host, borrowed);
+    const open = (bookId: string, chapterId: string, call = host) => call("/api/rooms", "POST", { bookId, chapterId });
+    assert.equal((await open(upload.id, upload.chapters[0])).body.code, "private", "uploads stay private");
+    assert.equal((await open(borrowed, other)).status, 403, "a pasted story that is not their own");
+    assert.equal((await open(story, one, guest)).status, 404, "somebody else's book");
+    assert.equal((await open(story, upload.chapters[0])).status, 400);
+    const { code } = (await open(story, one)).body;
+    assert.match(code, /^[\w-]{22}$/);
+    const at = `/api/rooms/${code}`;
+    // Joining
+    assert.equal((await fetch(URL_ + at)).status, 401);
+    assert.equal((await fetch(`${URL_}/together/${code}`, { redirect: "manual" })).headers.get("location")?.endsWith(`/auth?next=/together/${code}`), true, "the invitation survives signing up");
+    assert.equal((await guest(at, "POST", { emoji: "🔥" })).status, 403, "join first");
+    const joined = (await guest(at)).body;
+    assert.deepEqual(joined.people.map((p: { host: boolean; me: boolean }) => [p.host, p.me]).sort(), [[false, true], [true, false]]);
+    assert.doesNotMatch(JSON.stringify(joined), /userId|email|@/);
+    // Text and position
+    assert.equal((await guest(`${at}/chapter?id=${one}`)).body.code, "wait", "not before the host has opened it");
+    await openChapter(host, one);
+    assert.equal((await guest(`${at}/chapter?id=${one}`)).body.segments[0].text, "The wind blows.");
+    assert.equal((await guest(`${at}/chapter?id=${upload.chapters[0]}`)).status, 404, "no other book of the host");
+    assert.equal((await openChapter(guest, one)).status, 404, "nothing outside the room");
+    assert.equal((await guest(`/library/${story}`)).status, 404);
+    const position = { chapterId: one, line: 0, fraction: 0.5, playing: true };
+    assert.equal((await guest(at, "POST", { position })).status, 403);
+    assert.equal((await host(at, "POST", { position })).status, 200);
+    assert.equal((await host(at, "POST", { position: { ...position, chapterId: upload.chapters[0] } })).status, 404);
+    assert.equal((await host(at, "POST", { position: { ...position, line: -1 } })).status, 400);
+    const now = (await guest(at)).body;
+    assert.deepEqual(now.position, position);
+    assert.ok(now.age < 5000);
+    // Mature text asks every listener for themselves
+    await host("/api/account", "PATCH", { mature: true });
+    await openChapter(host, two);
+    const asked = (await guest(`${at}/chapter?id=${two}`)).body;
+    assert.deepEqual([asked.ask, asked.segments], [true, []]);
+    // Recordings
+    await host(`/api/chapters/${one}/audio?make=testtest1&index=0`, "POST", new Uint8Array(4000));
+    assert.equal((await host(`/api/chapters/${one}/audio`, "PUT", { make: "testtest1", size: 4000, seconds: 5, cues: [0], made: "2-manly" })).status, 200);
+    assert.equal((await guest(`${at}/audio?chapter=${one}&make=testtest1&index=0`)).text.length > 0, true);
+    assert.equal((await guest(`/api/chapters/${one}/audio?make=testtest1&index=0`)).status, 404);
+    // Emoji
+    assert.equal((await guest(at, "POST", { emoji: "🔥" })).body.reactions.length, 1);
+    assert.equal((await guest(at, "POST", { emoji: "<b>" })).status, 400);
+    assert.equal((await host(at, "POST", { position })).body.reactions[0].emoji, "🔥");
+    // Leaving and closing
+    await guest(at, "POST", { leave: true });
+    assert.equal((await host(at, "POST", { position })).body.people.length, 1);
+    assert.equal((await guest(at, "DELETE")).status, 403);
+    await host(`/api/stories/${story}`, "PUT", { title: "Mine", text: "# One\n\nThe wind blows.", ownWork: false });
+    assert.equal((await guest(at)).status, 404, "no longer their own work: no longer shared");
+    await host(`/api/stories/${story}`, "PUT", { title: "Mine", text: "# One\n\nThe wind blows.", ownWork: true });
+    assert.equal((await guest(at)).status, 200);
+    assert.equal((await host(at, "DELETE")).status, 200);
+    for (const path of [at, `${at}/chapter?id=${one}`, `${at}/audio?chapter=${one}&make=testtest1&index=0`]) assert.equal((await guest(path)).status, 404, path);
+    assert.match((await guest(`/together/${code}`)).text, /This room is closed/);
+  } finally {
+    for (const id of [upload.id, story, borrowed]) await host(`/api/books/${id}`, "DELETE");
+  }
+});

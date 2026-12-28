@@ -31,6 +31,7 @@ import { Player } from "./Player";
 import { isCurrent, Recording } from "./Recording";
 import { MatureQuestion } from "./Mature";
 import { SaveOffline } from "./SaveOffline";
+import { TogetherButton } from "./TogetherButton";
 import type { Sound } from "./Ambient";
 import { useBedtime } from "./useBedtime";
 import { useMarks } from "./useMarks";
@@ -49,6 +50,8 @@ interface Props {
   ai?: { companies: string[]; asked: boolean };
   /** Start reading as soon as the chapter is here. */
   play?: boolean;
+  /** A free book or a story of their own: friends may listen along. */
+  canShare?: boolean;
   /** For a story written here. */
   editHref?: string;
   /** The next part of its series. */
@@ -121,7 +124,7 @@ const Page = memo(function Page({ segments, active, tone, picked, marks, onPick 
   );
 });
 
-export function Reader({ bookId, userId, email, title, chapters: initial, startId, startAt, elevenlabs = false, ai, play = false, editHref, next = null, asleep: slept = null, choices, offline }: Props) {
+export function Reader({ bookId, userId, email, title, chapters: initial, startId, startAt, elevenlabs = false, ai, play = false, editHref, canShare = false, next = null, asleep: slept = null, choices, offline }: Props) {
   const saved = Boolean(offline);
   const cover = useRef<HTMLDivElement>(null);
   const [chapters, setChapters] = useState(initial);
@@ -582,7 +585,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
               </div>
             </section>
           )}
-          {readable && <ModeButtons onOpen={setMode} bedtime={bedtime} onSmart={offline ? undefined : () => setSmart(true)} />}
+          {readable && <ModeButtons onOpen={setMode} bedtime={bedtime} onSmart={offline ? undefined : () => setSmart(true)}>{canShare && !offline && <TogetherButton bookId={bookId} chapterId={currentId} />}</ModeButtons>}
           {!offline && !aiAsked && ai!.companies.length > 0 && data && !data.ask && !data.needsAi && <AiQuestion companies={ai!.companies} onAnswer={answeredAi} />}
           {!offline && voices && readable && (
             <Recording chapter={chapter} chapters={chapters} canMake={voices.includes("studio")} handheld={handheld} cast={cast} account={email} onChange={setRecorded} />

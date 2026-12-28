@@ -9,7 +9,8 @@ const busy = () =>
   (typeof speechSynthesis !== "undefined" && speechSynthesis.speaking) ||
   maker.get().queue.length > 0 ||
   Boolean(document.querySelector("[role=dialog], dialog[open], form")) ||
-  location.pathname.startsWith("/upload");
+  location.pathname.startsWith("/upload") ||
+  location.pathname.startsWith("/together");
 
 /**
  * Loads the newest VoxBook when this page is older than the one online. A tab or a home screen app can stay open for
