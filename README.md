@@ -44,6 +44,8 @@ The Kokoro library is copied from `node_modules/kokoro-js/dist/kokoro.web.js` to
 
 Phones cannot run the expressive voices reliably. On a computer, **Record for all devices** (above each chapter) makes the chapter once and stores it as an MP3 with the chapter (`lib/player/maker.ts`, `lib/player/recording.ts`, `models/AudioPiece.ts`). Phones and tablets play that file. It is about 0.36 MB a minute, and each account can keep 350 MB. The MP3 encoder is lamejs (LGPL-3.0).
 
+A computer records the open chapter and the next few by itself once its voices are loaded; **Stop** turns that off. Phones do not fall back to their own voice unless asked. Raise `ACTING` in `lib/player/direction.ts` when the acting changes, and old recordings are made again.
+
 ## On phones and without internet
 
 VoxBook can be installed from the browser's menu (on an iPhone: Safari, Share, Add to Home Screen). Recorded chapters have a **Save offline** button, and the Saved page plays them without internet. `public/sw.js` keeps that page on the device, `lib/player/offline.ts` keeps the chapters and sends your place to the server later. Logging out removes saved chapters from the device.
