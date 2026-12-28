@@ -15,9 +15,9 @@ export function GET(req: Request) {
   return handleUser(async ({ userId }) => {
     if (!hasElevenLabs()) throw new HttpError(501, "No voice service is set up.", "use_browser_voice");
     const query = new URL(req.url).searchParams;
-    const { chapter } = await ownedChapter(userId, query.get("chapterId"));
+    const { chapter, book } = await ownedChapter(userId, query.get("chapterId"));
     const index = Number(query.get("segment") ?? NaN);
-    const lines = toChapterData(chapter).segments; // the same directions the page follows
+    const lines = toChapterData(chapter, book).segments; // the same directions the page follows
     const segment = lines[index];
     if (!segment || chapter.narrationBlocked) throw new HttpError(404, "There is nothing to read there.");
     if (!(await allow(`tts:${userId}`, 3000, 86_400))) {

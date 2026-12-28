@@ -20,6 +20,9 @@ interface Props {
   voices: Provider[];
   cast: FullCast;
   fixed: boolean;
+  castHref?: string;
+  /** The character who is talking. */
+  speaker: { name: string; color: string } | null;
   /** Shown while the basic voice reads because this device cannot do better. */
   note: string | null;
   onVoices: (p: Provider) => void;
@@ -31,7 +34,7 @@ interface Props {
 }
 const SPEEDS = [0.75, 0.9, 1, 1.15, 1.25, 1.5, 1.75, 2];
 
-export function Player({ engine, state, segment, tone, score, voices, cast, fixed, note, onVoices, onCast, hasPrevious, hasNext, onPrevious, onNext }: Props) {
+export function Player({ engine, state, segment, tone, score, voices, cast, fixed, castHref, speaker, note, onVoices, onCast, hasPrevious, hasNext, onPrevious, onNext }: Props) {
   const off = !engine;
   const loaded = useSyncExternalStore(studioProgress.subscribe, studioProgress.get, () => null);
   const waiting = state.provider === "studio" && loaded !== null && state.status !== "idle";
@@ -81,7 +84,12 @@ export function Player({ engine, state, segment, tone, score, voices, cast, fixe
 
       <div className="grid grid-cols-2 items-center gap-y-1 sm:grid-cols-[1fr_auto_1fr]">
         <div className="col-span-2 flex items-center justify-center gap-4 text-xs sm:col-span-1 sm:justify-start">
-          {VOICES.map(({ pov, name }) => {
+          {speaker && (
+            <span data-speaker={speaker.name} className="inline-flex min-w-0 items-center gap-1.5 font-medium" style={{ color: speaker.color }}>
+              <Wave active={playing} /><span className="max-w-40 truncate">{speaker.name}</span><span className="sr-only"> is talking</span>
+            </span>
+          )}
+          {!speaker && VOICES.map(({ pov, name }) => {
             const on = segment?.pov === pov;
             return (
               <span key={pov} data-voice={pov} data-on={on || undefined} className="inline-flex items-center gap-1.5 transition-colors duration-300" style={{ color: on ? tone : "#8b8e98" }}>
@@ -125,7 +133,7 @@ export function Player({ engine, state, segment, tone, score, voices, cast, fixe
               {SPEEDS.map((s) => <option key={s} value={s}>{s}×</option>)}
             </select>
           </label>
-          <VoiceMenu voices={voices} current={state.provider} cast={cast} fixed={fixed} disabled={off} onVoices={onVoices} onCast={onCast} />
+          <VoiceMenu voices={voices} current={state.provider} cast={cast} fixed={fixed} castHref={castHref} disabled={off} onVoices={onVoices} onCast={onCast} />
           <Ambient score={score} playing={playing || (heard && state.status === "loading")} />
         </div>
       </div>

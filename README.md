@@ -44,6 +44,10 @@ The player's Voices menu has up to three choices: **Expressive** (free, needs a 
 
 The Kokoro library is copied from `node_modules/kokoro-js/dist/kokoro.web.js` to `public/vendor`. If `public/models/kokoro.onnx` exists (it is on this computer, but not in git because of its size), the voices need no download at all. Otherwise the browser fetches the model from Hugging Face once, and the basic voice reads until it is there.
 
+### Full cast
+
+`lib/analysis/characters.ts` finds everybody who speaks by name, without AI, when a book is added. Each gets a voice on the Cast page (`/library/[id]/cast`, from the player's Voices menu), stored in `Book.characters`. The character's voice reads their quotes and the narrator reads everything else, including quotes where the speaker is unclear. Books from before this keep their old voices until **Give every character a voice of their own** is switched on. `Chapter.speakers` lists who speaks in a chapter, so changing one voice only makes the recordings outdated where that person speaks.
+
 ## The same sound on every device
 
 Phones cannot run the expressive voices reliably. On a computer, **Record for all devices** (above each chapter) makes the chapter once and stores it as an MP3 with the chapter (`lib/player/maker.ts`, `lib/player/recording.ts`, `models/AudioPiece.ts`). Every device plays that file first. Without one, a computer makes the voices live and other devices use Basic, with a message (`lib/player/choose.ts`). It is a 32 kbps mono MP3, about 0.24 MB a minute. Each account can keep 350 MB, and recording stops for everybody when the whole database reaches 450 of its 512 MB (`lib/upload-limit.ts`). The Saved page shows what is used and deletes it. The MP3 encoder is lamejs (LGPL-3.0).

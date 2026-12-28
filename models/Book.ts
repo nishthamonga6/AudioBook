@@ -13,6 +13,13 @@ const bookSchema = new Schema({
     type: new Schema({ narrator: String, man: String, woman: String, otherMan: String, otherWoman: String }, { _id: false }),
     default: undefined,
   },
+  /** Everybody who speaks by name (lib/analysis/characters.ts) and their voice. */
+  characters: {
+    type: [new Schema({ name: String, aliases: [String], gender: String, lines: Number, voice: String }, { _id: false })],
+    default: undefined,
+  },
+  /** Each character has a voice of their own. Off for books from before that was possible, until somebody asks for it. */
+  fullCast: { type: Boolean },
   author: { type: String, trim: true },
   /** Which book of lib/discover.ts this is. */
   freeId: { type: String },

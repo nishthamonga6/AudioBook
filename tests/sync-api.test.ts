@@ -6,7 +6,7 @@ const URL_ = process.env.VOXBOOK_URL;
 const json = { "content-type": "application/json" };
 
 async function person() {
-  const res = await fetch(`${URL_}/api/auth/signup`, { method: "POST", headers: json, body: JSON.stringify({ name: "Test", email: `test-${crypto.randomUUID()}@example.com`, password: crypto.randomUUID(), adult: "yes" }) });
+  const res = await fetch(`${URL_}/api/auth/signup`, { method: "POST", headers: { ...json, "x-forwarded-for": crypto.randomUUID() }, body: JSON.stringify({ name: "Test", email: `test-${crypto.randomUUID()}@example.com`, password: crypto.randomUUID(), adult: "yes" }) });
   const cookie = res.headers.get("set-cookie")!.split(";")[0];
   const call = async (path: string, method = "GET", body?: unknown) => {
     const raw = body instanceof Uint8Array || body instanceof FormData;
@@ -61,7 +61,8 @@ test("voices and synced audio belong to one account", { skip: !URL_ && "set VOXB
   const [book, second] = [await upload("First"), await upload("Second")];
   try {
     // Voices
-    assert.deepEqual((await me(`/api/voices?book=${book}`)).body, { type: null, fixed: false, cast: { narrator: "auto", man: "manly", woman: "af_heart", otherMan: "am_michael", otherWoman: "af_bella" } });
+    assert.deepEqual((await me(`/api/voices?book=${book}`)).body, { type: null, fixed: false, characters: [], cast: { people: {}, narrator: "auto", man: "manly", woman: "af_heart", otherMan: "am_michael", otherWoman: "af_bella" } });
+    await me("/api/voices", "PATCH", { bookId: book, full: false }); // like a book from before the full cast
     const first = await me("/api/voices", "PATCH", { bookId: book, first: true, cast: { man: "husky" } });
     assert.equal(first.body.cast.man, "husky");
     const later = await me("/api/voices", "PATCH", { bookId: book, first: true, cast: { man: "deep" } });
@@ -100,5 +101,32 @@ test("voices and synced audio belong to one account", { skip: !URL_ && "set VOXB
     assert.equal((await me(part)).status, 404);
   } finally {
     for (const id of [book, second]) await me(`/api/books/${id}`, "DELETE");
+  }
+});
+
+test("full cast: characters have voices, only the owner can change them", { skip: !URL_ && "set VOXBOOK_URL" }, async () => {
+  const [me, other] = [await person(), await person()];
+  const form = new FormData();
+  form.set("title", "Two friends");
+  form.set("file", new File(['chapter,text\n"One","“Where were you?” asked Nora. “I was at home,” said Daniel. “I waited,” said Nora. “I know,” said Daniel."'], "a.csv"));
+  const book = (await me("/api/upload", "POST", form)).body.id;
+  try {
+    const { cast, characters } = (await me(`/api/voices?book=${book}`)).body;
+    assert.deepEqual(characters.map((c: { name: string }) => c.name).sort(), ["Daniel", "Nora"]);
+    assert.notEqual(cast.people.Nora, cast.people.Daniel);
+    const changed = await me("/api/voices", "PATCH", { bookId: book, person: { name: "Nora", voice: "af_nova" } });
+    assert.equal(changed.body.cast.people.Nora, "af_nova");
+    assert.equal((await me(`/api/voices?book=${book}`)).body.cast.people.Nora, "af_nova");
+    for (const person of [{ name: "Nora", voice: "robot" }, { name: "Nobody", voice: "af_nova" }, null]) assert.equal((await me("/api/voices", "PATCH", { bookId: book, person })).status, 400);
+    assert.equal((await other("/api/voices", "PATCH", { bookId: book, person: { name: "Nora", voice: "af_kore" } })).status, 404);
+    assert.equal((await other(`/library/${book}/cast`)).status, 404);
+    const [, chapter] = (await me(`/library/${book}`)).text.match(/([a-f0-9]{24})\\?",\\?"chapterNumber/)!;
+    const lines = async () => (await me("/api/analyze-chapter", "POST", { chapterId: chapter, quick: true })).body.segments as { text: string; speaker?: string }[];
+    assert.equal((await lines()).find((l) => l.text.includes("Where"))?.speaker, "Nora");
+    assert.equal((await me("/api/voices", "PATCH", { bookId: book, full: false })).body.cast.people, undefined);
+    assert.ok((await lines()).every((l) => !l.speaker));
+    assert.equal((await me("/api/voices", "PATCH", { bookId: book, full: true })).body.cast.people.Nora, "af_nova", "switching off and on keeps the choices");
+  } finally {
+    await me(`/api/books/${book}`, "DELETE");
   }
 });

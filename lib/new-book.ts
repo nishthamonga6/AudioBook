@@ -2,11 +2,14 @@ import "server-only";
 import mongoose from "mongoose";
 import { Book } from "@/models/Book";
 import { Chapter } from "@/models/Chapter";
+import { User } from "@/models/User";
 import { topMoods } from "./analysis";
 import { analyzeWithRules } from "./analysis/rules";
 import { toUnits } from "./analysis/units";
+import { settleCharacters } from "./full-cast";
 import { HttpError } from "./http";
 import { countWords } from "./parsers/structure";
+import { fullCast } from "./player/cast";
 import { settleTellers } from "./tellers";
 import type { FileType, Mood, ParsedChapter } from "./types";
 import { DATABASE_STOP_MB } from "./upload-limit";
@@ -28,10 +31,11 @@ export async function createBook(userId: string, { mood, ...about }: About, chap
   // First guess at the mood from the opening; the AI pass refines it chapter by chapter.
   const sample = chapters.slice(0, 5).map((c) => c.text).join("\n\n").slice(0, 60_000);
   await Chapter.init();
-  const book = await Book.create({ userId, ...about, moodTags: mood ? [mood] : topMoods(analyzeWithRules(toUnits(sample))), totalChapters: chapters.length });
+  const book = await Book.create({ userId, ...about, moodTags: mood ? [mood] : topMoods(analyzeWithRules(toUnits(sample))), totalChapters: chapters.length, fullCast: true });
   try {
     await Chapter.insertMany(chapterRows(book._id, chapters));
     await settleTellers(book._id);
+    await settleCharacters(book._id, fullCast(null, (await User.findById(userId).select("voice").lean())?.voice?.man));
   } catch (err) {
     await Chapter.deleteMany({ bookId: book._id });
     await Book.deleteOne({ _id: book._id });

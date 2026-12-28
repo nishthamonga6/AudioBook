@@ -1,4 +1,4 @@
-import type { ChapterData } from "../types";
+import type { ChapterData, ChapterMeta } from "../types";
 import { api } from "../api";
 import { buildTimeline } from "../timeline";
 import { AUDIO_KBPS, FULL } from "../upload-limit";
@@ -10,8 +10,11 @@ import { studioClip } from "./studio";
 /** One chapter, with the voices of its own book. */
 export interface Job {
   id: string;
+  speakers?: string[];
   cast: Cast;
 }
+type Wanted = Pick<ChapterMeta, "id" | "speakers">;
+const tagOf = (job: Job) => madeWith(job.cast, job.speakers);
 export interface MakerState {
   /** Chapters still to do; the first one is being made. */
   queue: Job[];
@@ -33,23 +36,23 @@ const set = (patch: Partial<MakerState>) => {
 export const maker = {
   subscribe: (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn)),
   get: () => state,
-  add(chapterIds: string[], cast: Cast) {
+  add(chapters: Wanted[], cast: Cast) {
     localStorage.removeItem(OFF);
     byHand = true;
-    set({ queue: [...state.queue, ...jobs(chapterIds, cast)], error: "" });
+    set({ queue: [...state.queue, ...jobs(chapters, cast)], error: "" });
     void work();
   },
   /** Without anybody asking: chapters opened on this computer, so that the phone has them too. */
-  auto(chapterIds: string[], cast: Cast) {
-    const fresh = jobs(chapterIds, cast).filter(({ id }) => !tried.has(id + madeWith(cast)));
+  auto(chapters: Wanted[], cast: Cast) {
+    const fresh = jobs(chapters, cast).filter((job) => !tried.has(job.id + tagOf(job)));
     if (localStorage.getItem(OFF) || state.error || !fresh.length) return;
     set({ queue: [...state.queue, ...fresh] });
     void work();
   },
   /** The voices of a book changed: what is waiting or half made is made with the new ones. */
   recast(chapterIds: string[], cast: Cast) {
-    const old = (job: Job) => chapterIds.includes(job.id) && madeWith(job.cast) !== madeWith(cast);
-    if (state.queue.some(old)) set({ queue: state.queue.map((job) => (old(job) ? { id: job.id, cast } : job)) });
+    const old = (job: Job) => chapterIds.includes(job.id) && tagOf(job) !== tagOf({ ...job, cast });
+    if (state.queue.some(old)) set({ queue: state.queue.map((job) => (old(job) ? { ...job, cast } : job)) });
   },
   /** Recordings were deleted, so there is room again. */
   freed() {
@@ -66,7 +69,7 @@ export const maker = {
   },
 };
 const OFF = "voxbook-auto-record-off";
-const jobs = (chapterIds: string[], cast: Cast) => chapterIds.filter((id) => !state.queue.some((job) => job.id === id)).map((id) => ({ id, cast }));
+const jobs = (chapters: Wanted[], cast: Cast): Job[] => chapters.filter(({ id }) => !state.queue.some((job) => job.id === id)).map(({ id, speakers }) => ({ id, speakers, cast }));
 const tried = new Set<string>();
 let byHand = false;
 const unheld = () =>
@@ -103,8 +106,8 @@ async function make(job: Job) {
     set({ progress: ((i + 1) / lines.length) * 0.98 });
   }
   if (!wanted()) return;
-  await storeRecording(id, tape.finish(), madeWith(cast));
-  set({ done: [...state.done, { id, made: madeWith(cast) }] });
+  await storeRecording(id, tape.finish(), tagOf(job));
+  set({ done: [...state.done, { id, made: tagOf(job) }] });
 }
 
 async function work() {
@@ -124,7 +127,7 @@ async function workThrough() {
   while (state.queue.length) {
     const [job] = state.queue;
     set({ progress: 0 });
-    tried.add(job.id + madeWith(job.cast));
+    tried.add(job.id + tagOf(job));
     try {
       await make(job);
     } catch (e) {

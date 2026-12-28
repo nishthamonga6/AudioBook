@@ -1,6 +1,7 @@
 "use client";
+import Link from "next/link";
 import { AudioLines } from "lucide-react";
-import { MEN, OTHER_MEN, WOMEN, type FullCast } from "@/lib/player/cast";
+import { ROLES, roleOptions, type FullCast } from "@/lib/player/cast";
 import type { Provider } from "@/lib/player/engine";
 import { usePopover } from "./usePopover";
 
@@ -17,21 +18,16 @@ interface Props {
   cast: FullCast;
   /** Reading without internet: the voices cannot be changed there. */
   fixed: boolean;
+  /** Where every character can get a voice. */
+  castHref?: string;
   disabled: boolean;
   onVoices: (p: Provider) => void;
   onCast: (change: Partial<FullCast>) => void;
 }
 
-export function VoiceMenu({ voices, current, cast, fixed, disabled, onVoices, onCast }: Props) {
+export function VoiceMenu({ voices, current, cast, fixed, castHref, disabled, onVoices, onCast }: Props) {
   const { open, setOpen, box } = usePopover();
   const canAct = !fixed && current !== "elevenlabs";
-  const men = Object.entries(OTHER_MEN).filter(([id]) => id !== MEN[cast.man].voice);
-  const people: [keyof FullCast, string, [string, string][]][] = [
-    ["man", "His voice", Object.entries(MEN).map(([id, m]) => [id, m.name])],
-    ["woman", "Her voice", Object.entries(WOMEN)],
-    ["otherMan", "Another man", men],
-    ["otherWoman", "Another woman", Object.entries(WOMEN).filter(([id]) => id !== cast.woman)],
-  ];
   return (
     <div ref={box} className="relative">
       <button disabled={disabled} onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`Voices: ${NAMES[current][0]}`} className="group inline-flex items-center min-h-11 gap-2 py-2 text-soft hover:text-paper disabled:opacity-35">
@@ -59,14 +55,15 @@ export function VoiceMenu({ voices, current, cast, fixed, disabled, onVoices, on
           )}
           {canAct && (
             <div className="mt-3 border-t border-line pt-3">
-              {people.map(([who, name, options]) => (
+              {ROLES.map(({ role: who, name }) => (
                 <label key={who} className="flex items-center justify-between gap-3">
                   <span className="shrink-0 text-xs text-soft">{name}</span>
                   <select value={cast[who]} onChange={(e) => onCast({ [who]: e.target.value })} className="min-h-11 min-w-0 truncate bg-transparent text-right text-sm *:bg-raised">
-                    {options.map(([id, text]) => <option key={id} value={id}>{text}</option>)}
+                    {roleOptions(cast, who).map(([id, text]) => <option key={id} value={id}>{text}</option>)}
                   </select>
                 </label>
               ))}
+              {castHref && <Link href={castHref} className="group flex min-h-11 items-center"><span className="ul">{cast.people ? "Voices of the characters" : "Give every character a voice"}</span></Link>}
               <p className="mt-2 text-xs leading-relaxed text-soft">For this book, on all your devices. Recordings with the old voices are made again on your computer.</p>
             </div>
           )}

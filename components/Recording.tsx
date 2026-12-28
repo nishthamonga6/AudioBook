@@ -23,6 +23,8 @@ interface Props {
 }
 const empty: MakerState = { queue: [], progress: 0, done: [], error: "", held: false };
 const AHEAD = 5;
+/** Recorded with the voices the book has now. */
+export const isCurrent = (c: ChapterMeta, cast: Cast) => c.recorded && c.made === madeWith(cast, c.speakers);
 
 /** Makes a chapter once on the computer, so that it sounds the same on every device. */
 export function Recording({ chapter, chapters, canMake, handheld, cast, account, onChange }: Props) {
@@ -33,25 +35,24 @@ export function Recording({ chapter, chapters, canMake, handheld, cast, account,
     if (last) onChange(last.id, last.made);
   }, [last, onChange]);
 
-  const how = madeWith(cast);
-  const good = chapter.recorded && chapter.made === how;
+  const good = isCurrent(chapter, cast);
   // The chapter on screen and the next few make themselves, so the phone has them without anybody asking.
   const auto = canMake && !handheld;
   useEffect(() => {
     if (!auto) return;
     const at = chapters.findIndex((c) => c.id === chapter.id);
-    const next = chapters.slice(at).filter((c, i) => (i === 0 || !c.isCompleted) && !c.audioOff && !(c.recorded && c.made === how)).slice(0, AHEAD);
+    const next = chapters.slice(at).filter((c, i) => (i === 0 || !c.isCompleted) && !c.audioOff && !isCurrent(c, cast)).slice(0, AHEAD);
     // Never starts the big download of the voices by itself.
     const timer = setInterval(() => {
       if (!studioReady()) return;
       clearInterval(timer);
-      maker.auto(next.map((c) => c.id), cast);
+      maker.auto(next, cast);
     }, 4000);
     return () => clearInterval(timer);
-  }, [auto, chapter.id, chapters, how, cast]);
+  }, [auto, chapter.id, chapters, cast]);
 
   if (!auto) return null;
-  const missing = chapters.filter((c) => !(c.recorded && c.made === how));
+  const missing = chapters.filter((c) => !isCurrent(c, cast));
   const at = work.queue.findIndex((job) => job.id === chapter.id);
   const making = chapters.find((c) => c.id === work.queue[0]?.id);
   const link = "ul tap text-soft hover:text-paper";
@@ -77,12 +78,12 @@ export function Recording({ chapter, chapters, canMake, handheld, cast, account,
         </div>
       )}
       <div className="mt-4 flex flex-wrap gap-x-6 gap-y-6">
-        {!good && at < 0 && <button className={link} onClick={() => maker.add([chapter.id], cast)}>Record for all devices</button>}
+        {!good && at < 0 && <button className={link} onClick={() => maker.add([chapter], cast)}>Record for all devices</button>}
         {missing.length > 1 && missing.some((c) => !work.queue.some((job) => job.id === c.id)) && (
-          <button className={link} onClick={() => maker.add(missing.map((c) => c.id), cast)}>Record all {missing.length} chapters</button>
+          <button className={link} onClick={() => maker.add(missing, cast)}>Record all {missing.length} chapters</button>
         )}
         {work.queue.length > 0 && <button className={link} onClick={() => maker.stop()}>Stop</button>}
-        {good && at < 0 && <button className={link} onClick={() => maker.add([chapter.id], cast)}>Record again</button>}
+        {good && at < 0 && <button className={link} onClick={() => maker.add([chapter], cast)}>Record again</button>}
         {chapter.recorded && at < 0 && <button className={link} onClick={remove}>Remove recording</button>}
         <Link className={link} href="/saved#synced">Storage</Link>
       </div>

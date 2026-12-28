@@ -90,12 +90,14 @@ export function direct(segments: Segment[], index: number, cast: Cast): Directio
   const s = segments[index];
   const telling = !speech(segments)[index];
   const teller = narrator !== "auto" ? narrator : s.pov === "male" ? "male" : "female";
-  const gender = telling || s.pov === "narrator" ? teller : (s.pov as Exclude<Pov, "narrator">);
+  // A character with a voice of their own keeps it in every chapter.
+  const person = !telling && s.speaker && cast.people && Object.hasOwn(cast.people, s.speaker) ? cast.people[s.speaker] : null;
+  const gender = person ? (person[1] === "m" ? "male" : "female") : telling || s.pov === "narrator" ? teller : (s.pov as Exclude<Pov, "narrator">);
   // Whoever tells the chapter keeps one voice for all of it, spoken lines included. Only somebody else
   // speaking gets another voice.
   const first = segments.findIndex((x, i) => !speech(segments)[i] && x.pov !== "narrator");
-  const own = telling || (!s.other && segments[first]?.pov === gender);
-  const voice = gender === "male" ? (s.other ? otherMan : MEN[man].voice) : own ? woman : otherWoman;
+  const own = telling || (cast.people && s.pov === "narrator") || (!s.other && segments[first]?.pov === gender);
+  const voice = person ?? (gender === "male" ? (s.other ? otherMan : MEN[man].voice) : own ? woman : otherWoman);
   const feeling = s.mood === "sensual" ? passion(segments, index) : FEELING[s.mood];
   let { gain } = feeling;
   let delivery = feeling.melody[gender];
@@ -116,7 +118,7 @@ export function direct(segments: Segment[], index: number, cast: Cast): Directio
     gain = 1.3;
     speed *= 1.05;
   }
-  const sound = gender === "male" && !s.other ? MEN[man].sound : undefined;
+  const sound = gender === "male" && (person ? person === MEN[man].voice : !s.other) ? MEN[man].sound : undefined;
   const toward = feeling.from?.[gender] ?? MELODY[gender];
   return {
     voice,

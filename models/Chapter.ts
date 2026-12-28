@@ -28,6 +28,7 @@ const chapterSchema = new Schema({
   analyzedAt: { type: Date },
   rulesVersion: { type: Number },
   teller: { type: String, enum: ["male", "female", "none"] },
+  speakers: { type: [String], default: undefined }, // names from the book's characters
   tellerGroup: { type: String }, // chapters told by the same person share this
   /** The finished recording, whose parts are in AudioPiece. */
   audio: {

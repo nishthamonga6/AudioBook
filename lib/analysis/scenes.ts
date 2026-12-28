@@ -23,7 +23,7 @@ export function settleNarrator(segments: Segment[], known?: Teller | null): Segm
 
 const WHO = "(I|he|she|(?:my|the|his|her) \\p{L}+|\\p{Lu}[\\p{L}’'-]+)";
 const AFTER_COMMA = new RegExp(`^${WHO} `, "u");
-const VERBS =
+export const VERBS =
   "(?:say|ask|repl(?:y|ie)|answer|whisper|murmur|shout|cr(?:y|ie)|yell|mutter|call|add|tell|told|said|sigh|laugh|snap|continue|breathe|exclaim|insist|demand|beg|scream|agree|admit|repeat|warn|growl|hiss|groan|moan|gasp|bark|mumble|announce|declare|question|interrogate|respond|retort|counter|chuckle|purr|croak|choke|plead|promise|tease|state)\\w*\\b(?! nothing)";
 const TAG = new RegExp(`^${WHO} (?:\\w+ly )?${VERBS}`, "u");
 /** “Daya says, …” in front of a quote. */

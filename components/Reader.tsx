@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import { ArrowLeft, Bookmark, Check, List, MessageSquareText, NotebookPen, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { BLANK, type MarkData } from "@/lib/marks";
-import { cleanCast, madeWith, type FullCast } from "@/lib/player/cast";
+import { cleanCast, madeWith, personColor, type FullCast } from "@/lib/player/cast";
 import { keepChoices, keptChoices, loadChoices, oldMan, saveChoices, type Choices } from "@/lib/player/choices";
 import { basicNote, chooseProvider, deviceOf, type Device } from "@/lib/player/choose";
 import { direct, withScenePauses } from "@/lib/player/direction";
@@ -20,7 +20,7 @@ import { Cover } from "./Cover";
 import { INK, MarkSheet } from "./MarkSheet";
 import { MOOD_COLOR } from "./mood";
 import { Player } from "./Player";
-import { Recording } from "./Recording";
+import { isCurrent, Recording } from "./Recording";
 import { MatureQuestion } from "./Mature";
 import { SaveOffline } from "./SaveOffline";
 import { useMarks } from "./useMarks";
@@ -47,7 +47,7 @@ const EMPTY: PlayerState = { status: "idle", index: 0, fraction: 0, speed: 1, pr
 const noop = () => () => {};
 
 /** Paragraphs of the chapter. Only re-renders when the spoken segment or a mark changes. */
-const Page = memo(function Page({ segments, active, picked, marks, onPick }: { segments: Segment[]; active: number; picked: number | null; marks: Map<number, MarkData>; onPick: (i: number) => void }) {
+const Page = memo(function Page({ segments, active, tone, picked, marks, onPick }: { segments: Segment[]; active: number; tone: string; picked: number | null; marks: Map<number, MarkData>; onPick: (i: number) => void }) {
   const paragraphs = useMemo(() => {
     const groups: { key: number; items: { s: Segment; i: number }[] }[] = [];
     segments.forEach((s, i) => {
@@ -77,7 +77,7 @@ const Page = memo(function Page({ segments, active, picked, marks, onPick }: { s
                   onClick={() => { if (!window.getSelection()?.toString()) onPick(i); }}
                   className={`cursor-pointer rounded-[3px] box-decoration-clone decoration-1 underline-offset-[6px] hover:underline ${i === picked ? "outline-2 outline-offset-2 outline-butter" : ""}`}
                   style={{
-                    ...(i === active ? { textDecoration: "underline", textDecorationColor: MOOD_COLOR[s.mood], textDecorationThickness: "2px" } : {}),
+                    ...(i === active ? { textDecoration: "underline", textDecorationColor: tone, textDecorationThickness: "2px" } : {}),
                     ...(mark?.color ? { background: `color-mix(in srgb, ${INK[mark.color]} 30%, transparent)`, color: "var(--color-paper)" } : {}),
                   }}
                 >
@@ -142,11 +142,12 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
 
   /** Takes over what the account says. True when the people sound different from before. */
   const adopt = useCallback((next: Choices) => {
-    const before = madeWith(accountRef.current.cast);
+    const everybody = next.characters.map((c) => c.name);
+    const before = madeWith(accountRef.current.cast, everybody);
     accountRef.current = next;
     setAccount(next);
     if (!saved) keepChoices(bookId, next);
-    if (madeWith(next.cast) === before) return false;
+    if (madeWith(next.cast, everybody) === before) return false;
     maker.recast(initial.map((c) => c.id), next.cast);
     return true;
   }, [bookId, saved, initial]);
@@ -171,19 +172,20 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
     return () => { live = false; };
   }, [elevenlabs, saved, bookId, adopt]);
 
-  const pick = useCallback((audio: ChapterData["audio"], list: Provider[]) => chooseProvider({
-    recording: !audio ? null : saved || audio.made === madeWith(accountRef.current.cast) ? "current" : "outdated",
+  const tagOf = useCallback((id: string) => madeWith(accountRef.current.cast, initial.find((c) => c.id === id)?.speakers), [initial]);
+  const pick = useCallback((id: string, audio: ChapterData["audio"], list: Provider[]) => chooseProvider({
+    recording: !audio ? null : saved || audio.made === tagOf(id) ? "current" : "outdated",
     studio: list.includes("studio"),
     elevenlabs: list.includes("elevenlabs"),
     type: accountRef.current.type,
     byHand: byHand.current,
-  }), [saved]);
+  }), [saved, tagOf]);
   /** Tells the player that the people sound different now. */
   const useNewVoices = useCallback((e: NarrationEngine) => {
-    const next = pick(data?.audio ?? null, voices ?? ["browser"]);
+    const next = pick(currentId, data?.audio ?? null, voices ?? ["browser"]);
     if (next === "studio" || next !== e.state.provider) e.setProvider(next); // remakes the lines, and carries on if it was reading
     e.prepare();
-  }, [pick, data, voices]);
+  }, [pick, data, voices, currentId]);
 
   // Another device may have changed the voices while this page was in the background.
   useEffect(() => {
@@ -191,7 +193,12 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
     const look = () => {
       const { status } = engineRef.current?.state ?? EMPTY;
       if (document.visibilityState !== "visible" || status === "playing" || status === "loading") return;
-      loadChoices(bookId).then((next) => { if (adopt(next) && engineRef.current) useNewVoices(engineRef.current); }, () => {});
+      loadChoices(bookId).then((next) => {
+        const switched = Boolean(next.cast.people) !== Boolean(accountRef.current.cast.people);
+        const other = adopt(next);
+        if (switched) setAttempt((n) => n + 1); // the lines now say who speaks
+        else if (other && engineRef.current) useNewVoices(engineRef.current);
+      }, () => {});
     };
     document.addEventListener("visibilitychange", look);
     return () => document.removeEventListener("visibilitychange", look);
@@ -312,8 +319,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
   }, []);
 
   const setRecorded = useCallback((id: string, made: string | null) => setChapters((list) => list.map((c) => (c.id === id ? { ...c, recorded: made !== null, made: made ?? undefined, audioOff: made === null } : c))), []);
-  const how = madeWith(cast);
-  const old = !saved && Boolean(data?.audio && data.audio.made !== how);
+  const old = !saved && Boolean(data?.audio && data.audio.made !== madeWith(cast, chapter.speakers));
   // A phone's own voice sounds nothing like the cast, so say how to get the real one and watch for it.
   const unable = !saved && !elevenlabs && voices !== null && !voices.includes("studio");
   const readable = Boolean(data && !data.blocked && !data.ask);
@@ -347,7 +353,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
       audio.current,
       { able: voices.includes("studio"), ready: studioReady, warm: () => void warmStudio() },
       data.audio && { audio: data.audio, load: () => openRecording(data.id, data.audio!) },
-      { startAt: data.lastPositionSeconds, speed: speed.current, provider: pick(data.audio, voices) },
+      { startAt: data.lastPositionSeconds, speed: speed.current, provider: pick(data.id, data.audio, voices) },
     );
     let stored = Math.round(e.seconds);
     const save = () => {
@@ -431,6 +437,8 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
   const closeSheet = useCallback(() => setPicked(null), []);
   const jump = useCallback((i: number) => engine?.jumpTo(i, true), [engine]);
   const segment = data && !data.blocked ? lines[state.index] : undefined;
+  const who = segment?.speaker ? account.characters.findIndex((c) => c.name === segment.speaker) : -1;
+  const talking = segment?.speaker ? { name: segment.speaker, color: personColor(Math.max(0, who)) } : null;
   const tone = MOOD_COLOR[segment?.mood ?? "neutral"];
   const done = chapters.filter((c) => c.isCompleted).length;
 
@@ -466,7 +474,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
                   </button>
                   <button onClick={() => open(c.id, false)} aria-current={here ? "true" : undefined} className={`group min-h-11 min-w-0 flex-1 py-2 text-left text-sm leading-snug ${here ? "text-paper" : "text-soft hover:text-paper"}`}>
                     <span className="ul" aria-current={here ? "page" : undefined}>{c.title}</span>
-                    <span className="mt-0.5 block text-xs text-soft">{c.minutes} min{c.recorded && (offline || c.made === how ? " · on all devices" : " · recording outdated")}</span>
+                    <span className="mt-0.5 block text-xs text-soft">{c.minutes} min{c.recorded && (offline || isCurrent(c, cast) ? " · on all devices" : " · recording outdated")}</span>
                   </button>
                 </li>
               );
@@ -525,7 +533,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
               {chapters[position + 1] && <button onClick={() => open(chapters[position + 1].id, false)} className="cta mt-4">Go to the next chapter</button>}
             </div>
           ) : data ? (
-            <div className="animate-rise"><Page segments={lines} active={started ? state.index : -1} picked={picked} marks={marked} onPick={offline ? jump : setPicked} /></div>
+            <div className="animate-rise"><Page segments={lines} active={started ? state.index : -1} tone={talking?.color ?? tone} picked={picked} marks={marked} onPick={offline ? jump : setPicked} /></div>
           ) : (
             !error && (
               <div role="status" aria-label="Casting the voices" className="space-y-6">
@@ -557,6 +565,8 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
         voices={[...(data?.audio ? (["recording"] as const) : []), ...(voices ?? [])]}
         cast={cast}
         fixed={saved}
+        castHref={offline ? undefined : `/library/${bookId}/cast`}
+        speaker={talking}
         note={waiting && started && state.provider === "browser" ? basicNote(device) : null}
         onVoices={chooseVoices}
         onCast={chooseCast}

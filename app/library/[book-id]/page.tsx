@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Reader } from "@/components/Reader";
 import { requireSession } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
-import { fullCast } from "@/lib/player/cast";
+import { choicesOf } from "@/lib/full-cast";
 import { minutesFor } from "@/lib/timeline";
 import { hasElevenLabs } from "@/lib/tts/elevenlabs";
 import type { ChapterMeta } from "@/lib/types";
@@ -32,7 +32,7 @@ export default async function ReaderPage(props: Props) {
   const book = await findBook(props);
   if (!book) notFound();
   const rows = await Chapter.find({ bookId: book._id })
-    .select("chapterNumber title isCompleted wordCount lastPositionSeconds audio.make audio.made audioOff")
+    .select("chapterNumber title isCompleted wordCount lastPositionSeconds audio.make audio.made audioOff speakers")
     .sort({ chapterNumber: 1 })
     .lean();
   if (!rows.length) notFound();
@@ -54,6 +54,7 @@ export default async function ReaderPage(props: Props) {
     recorded: Boolean(c.audio?.make),
     made: c.audio?.made ?? undefined,
     audioOff: c.audioOff ?? undefined,
+    speakers: c.speakers ?? undefined,
     minutes: minutesFor(c.wordCount),
   }));
   return (
@@ -67,7 +68,7 @@ export default async function ReaderPage(props: Props) {
       startAt={Number.isInteger(line) && line >= 0 && start.chapterNumber === wanted ? { line, play: query.play === "1" } : undefined}
       play={query.play === "1"}
       elevenlabs={hasElevenLabs()}
-      choices={{ type: user?.voice?.type ?? null, cast: fullCast(book.cast, user?.voice?.man), fixed: Boolean(book.cast) }}
+      choices={choicesOf(book, user?.voice)}
     />
   );
 }

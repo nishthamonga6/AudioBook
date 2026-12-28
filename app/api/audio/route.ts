@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isValidObjectId } from "mongoose";
 import { handleUser, HttpError, ownedChapter, readJson } from "@/lib/http";
+import { peopleOf } from "@/lib/full-cast";
 import { fullCast, madeWith } from "@/lib/player/cast";
 import { audioRoom, deleteAudio } from "@/lib/synced-audio";
 import type { SyncedAudio } from "@/lib/types";
@@ -20,10 +21,10 @@ export function GET(req: Request) {
     const [room, user, books] = await Promise.all([
       audioRoom(userId),
       User.findById(userId).select("voice").lean(),
-      Book.find({ userId }).select("title cast").sort({ createdAt: -1 }).lean(),
+      Book.find({ userId }).select("title cast fullCast characters").sort({ createdAt: -1 }).lean(),
     ]);
     const chapters = await Chapter.find({ bookId: { $in: books.map((b) => b._id) }, "audio.make": { $exists: true } })
-      .select("bookId chapterNumber title audio.size audio.made")
+      .select("bookId chapterNumber title audio.size audio.made speakers")
       .sort({ chapterNumber: 1 })
       .lean();
     const out: SyncedAudio = {
@@ -31,12 +32,12 @@ export function GET(req: Request) {
       limit: MAX_RECORDINGS_MB * 1048576,
       books: books
         .map((b) => {
-          const now = madeWith(fullCast(b.cast, user?.voice?.man));
+          const cast = fullCast(b.cast, user?.voice?.man, peopleOf(b));
           const own = chapters.filter((c) => c.bookId.toString() === b._id.toString());
           return {
             id: b._id.toString(),
             title: b.title,
-            chapters: own.map((c) => ({ id: c._id.toString(), chapterNumber: c.chapterNumber, title: c.title, bytes: c.audio?.size ?? 0, outdated: c.audio?.made !== now })),
+            chapters: own.map((c) => ({ id: c._id.toString(), chapterNumber: c.chapterNumber, title: c.title, bytes: c.audio?.size ?? 0, outdated: c.audio?.made !== madeWith(cast, c.speakers ?? []) })),
           };
         })
         .filter((b) => b.chapters.length),

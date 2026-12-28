@@ -21,6 +21,8 @@ export interface Segment {
   paragraph: number;
   /** Spoken by somebody other than the storyteller, who may be of the same gender. */
   other?: boolean;
+  /** The character who says it, when the book makes that clear. */
+  speaker?: string;
 }
 
 export interface ParsedChapter {
@@ -62,6 +64,8 @@ export interface ChapterMeta {
   /** There is a recording to play on any device. */
   recorded: boolean;
   made?: string;
+  /** Characters who speak in it. */
+  speakers?: string[];
   /** Its recording was deleted by hand. */
   audioOff?: boolean;
   minutes: number;
