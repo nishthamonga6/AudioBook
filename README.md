@@ -93,6 +93,6 @@ tests/
 ## Good to know
 
 - The AI only labels numbered pieces of text (speaker, mood, rate, pause). It never rewrites the book.
-- A chapter that mixes sexual content with someone under 18 is not narrated. The check is cautious and can sometimes stop a harmless chapter.
+- A chapter that mixes sexual content with someone under 18 is not narrated. The check is cautious and can sometimes stop a harmless chapter. Playback carries on with the next chapter. Signing up asks for 18+, which is separate and does not change this check.
 - `xlsx` is installed from the SheetJS site, because the copy on npm is old and has known security problems.
 - Scanned PDFs contain pictures, not text, so they cannot be read.
