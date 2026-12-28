@@ -1,0 +1,50 @@
+{
+  "alice": {
+    "chapters": 12,
+    "words": 26309
+  },
+  "looking-glass": {
+    "chapters": 10,
+    "words": 29012
+  },
+  "anne": {
+    "chapters": 39,
+    "words": 101964
+  },
+  "pride": {
+    "chapters": 62,
+    "words": 121571
+  },
+  "persuasion": {
+    "chapters": 32,
+    "words": 83232
+  },
+  "jane-eyre": {
+    "chapters": 65,
+    "words": 184376
+  },
+  "frankenstein": {
+    "chapters": 31,
+    "words": 74893
+  },
+  "wild": {
+    "chapters": 11,
+    "words": 31716
+  },
+  "worlds": {
+    "chapters": 29,
+    "words": 59745
+  },
+  "hound": {
+    "chapters": 17,
+    "words": 59018
+  },
+  "dracula": {
+    "chapters": 75,
+    "words": 160047
+  },
+  "screw": {
+    "chapters": 25,
+    "words": 42210
+  }
+}

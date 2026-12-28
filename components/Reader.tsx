@@ -35,6 +35,8 @@ interface Props {
   /** Open at this sentence, as the Notes page asks for. */
   startAt?: { line: number; play: boolean };
   elevenlabs?: boolean;
+  /** Start reading as soon as the chapter is here. */
+  play?: boolean;
   /** The voices of this book, from the account. */
   choices?: Choices;
   /** Reading only what is saved on this device, as the Saved page does. */
@@ -92,7 +94,7 @@ const Page = memo(function Page({ segments, active, picked, marks, onPick }: { s
   );
 });
 
-export function Reader({ bookId, userId, email, title, chapters: initial, startId, startAt, elevenlabs = false, choices, offline }: Props) {
+export function Reader({ bookId, userId, email, title, chapters: initial, startId, startAt, elevenlabs = false, play = false, choices, offline }: Props) {
   const saved = Boolean(offline);
   const cover = useRef<HTMLDivElement>(null);
   const [chapters, setChapters] = useState(initial);
@@ -107,7 +109,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
   const [engine, setEngine] = useState<NarrationEngine | null>(null);
   const [drawer, setDrawer] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
-  const autoplay = useRef(startAt?.play ?? false);
+  const autoplay = useRef(startAt?.play ?? play);
   const target = useRef(startAt ? { id: startId, line: startAt.line } : null);
   const [picked, setPicked] = useState<number | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]); // chapters passed over because they are not narrated

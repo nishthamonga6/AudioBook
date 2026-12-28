@@ -2,7 +2,8 @@ export const POVS = ["male", "female", "narrator"] as const;
 export const MOODS = ["neutral", "romantic", "dramatic", "sensual", "suspense"] as const;
 export type Pov = (typeof POVS)[number];
 export type Mood = (typeof MOODS)[number];
-export type FileType = "pdf" | "docx" | "csv" | "xlsx";
+/** Where a book came from: a file, the Discover page, or written here. */
+export type FileType = "pdf" | "docx" | "csv" | "xlsx" | "discover" | "story";
 /** Who tells the chapter: the gender of a first-person storyteller, or "none" for an outside narrator. */
 export type Teller = "male" | "female" | "none";
 /** Background music: one track per mood, plus two that a mood alone cannot tell apart. */

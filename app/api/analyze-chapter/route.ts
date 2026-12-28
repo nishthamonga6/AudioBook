@@ -38,7 +38,7 @@ export function POST(req: Request) {
   return handleUser(async ({ userId }) => {
     const { chapterId, quick } = await readJson(req);
     let { chapter, book } = await ownedChapter(userId, chapterId);
-    if (!chapter.narrationBlocked && isMature(chapter.rawText) && !(await User.findById(userId).select("mature").lean())?.mature) {
+    if (!chapter.narrationBlocked && book.fileType !== "discover" && isMature(chapter.rawText) && !(await User.findById(userId).select("mature").lean())?.mature) {
       const { lastPositionSeconds } = chapter;
       return NextResponse.json({ id: chapter._id.toString(), rawText: "", lastPositionSeconds, segments: [], score: [], blocked: false, ask: true, audio: null, source: null, version: "0" } satisfies ChapterData);
     }

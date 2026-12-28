@@ -20,7 +20,7 @@ export function AuthForm() {
     setError("");
     try {
       await api(`/api/auth/${mode}`, "POST", data);
-      router.replace("/library");
+      router.replace(mode === "signup" ? "/discover" : "/library");
       router.refresh();
     } catch (err) {
       setError((err as Error).message);

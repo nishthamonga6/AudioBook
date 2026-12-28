@@ -1,15 +1,9 @@
 import { NextResponse } from "next/server";
-import { analyzeWithRules } from "@/lib/analysis/rules";
-import { topMoods } from "@/lib/analysis";
-import { toUnits } from "@/lib/analysis/units";
+import { createBook } from "@/lib/new-book";
 import { handleUser, HttpError } from "@/lib/http";
 import { detectType, parseFile, UnreadableFile } from "@/lib/parsers";
-import { countWords } from "@/lib/parsers/structure";
 import { allow } from "@/lib/rate-limit";
-import { settleTellers } from "@/lib/tellers";
 import { MAX_UPLOAD_MB as maxMb } from "@/lib/upload-limit";
-import { Book } from "@/models/Book";
-import { Chapter } from "@/models/Chapter";
 import { UploadPiece } from "@/models/UploadPiece";
 
 export const maxDuration = 60;
@@ -64,33 +58,7 @@ export function POST(req: Request) {
       String(form?.get("title") ?? "").trim().slice(0, 140) ||
       name.replace(/\.\w+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 140) ||
       "Untitled";
-    // First guess at the mood from the opening; the AI pass refines it chapter by chapter.
-    const sample = chapters.slice(0, 5).map((c) => c.text).join("\n\n").slice(0, 60_000);
-
-    await Chapter.init();
-    const book = await Book.create({
-      userId,
-      title,
-      fileType: type,
-      moodTags: topMoods(analyzeWithRules(toUnits(sample))),
-      totalChapters: chapters.length,
-    });
-    try {
-      await Chapter.insertMany(
-        chapters.map((c, i) => ({
-          bookId: book._id,
-          chapterNumber: i + 1,
-          title: c.title.slice(0, 200),
-          rawText: c.text,
-          wordCount: countWords(c.text),
-        })),
-      );
-      await settleTellers(book._id);
-    } catch (err) {
-      await Chapter.deleteMany({ bookId: book._id });
-      await Book.deleteOne({ _id: book._id });
-      throw err;
-    }
-    return NextResponse.json({ id: book._id.toString(), chapters: chapters.length }, { status: 201 });
+    const id = await createBook(userId, { title, fileType: type }, chapters);
+    return NextResponse.json({ id, chapters: chapters.length }, { status: 201 });
   });
 }

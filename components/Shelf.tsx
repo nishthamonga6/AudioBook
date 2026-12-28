@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Play, Plus, Search, Trash2 } from "lucide-react";
+import { KIND } from "@/lib/discover";
 import { api } from "@/lib/api";
 import { removeSaved } from "@/lib/player/offline";
 import { warmIfUseful } from "@/lib/player/studio";
@@ -73,8 +74,11 @@ export function Shelf({ userId, books, next }: { userId: string; books: ShelfBoo
         </div>
         <div className="animate-rise" style={{ animationDelay: "0.1s" }}>
           <h1 className="font-display text-3xl font-semibold tracking-tight">Your shelf is ready</h1>
-          <p className="mt-2 text-soft">Add a PDF, Word file or spreadsheet and it becomes an audiobook with its own cover and cast.</p>
-          <Link href="/upload" className="cta mt-6"><Plus size={16} /> Upload your first book</Link>
+          <p className="mt-2 text-soft">Start with a free classic, or add your own PDF, Word file or spreadsheet.</p>
+          <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-4">
+            <Link href="/discover" className="cta">Find a free book</Link>
+            <Link href="/upload" className="ul tap text-sm">Upload your own</Link>
+          </div>
         </div>
       </main>
     );
@@ -129,7 +133,7 @@ export function Shelf({ userId, books, next }: { userId: string; books: ShelfBoo
                 <Cover title={b.title} className="shadow-lg shadow-black/40 transition-transform duration-300 ease-out group-hover:-translate-y-1.5 group-hover:-rotate-1" />
                 <h3 className="mt-3.5 line-clamp-2 text-sm font-medium leading-snug"><span className="ul">{b.title}</span></h3>
                 <p className="mb-2.5 mt-1 text-xs text-soft">
-                  {b.status === "finished" ? "Finished" : b.totalChapters === 1 ? "1 chapter" : `${b.completedChapters} of ${b.totalChapters} chapters`} · {b.fileType.toUpperCase()}
+                  {b.status === "finished" ? "Finished" : b.totalChapters === 1 ? "1 chapter" : `${b.completedChapters} of ${b.totalChapters} chapters`} · {KIND[b.fileType]}
                 </p>
                 <Bar value={b.progress} tone={MOOD_COLOR[b.moodTags[0] ?? "neutral"]} />
               </Link>

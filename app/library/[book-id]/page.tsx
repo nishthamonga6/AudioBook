@@ -65,6 +65,7 @@ export default async function ReaderPage(props: Props) {
       chapters={chapters}
       startId={start._id.toString()}
       startAt={Number.isInteger(line) && line >= 0 && start.chapterNumber === wanted ? { line, play: query.play === "1" } : undefined}
+      play={query.play === "1"}
       elevenlabs={hasElevenLabs()}
       choices={{ type: user?.voice?.type ?? null, cast: fullCast(book.cast, user?.voice?.man), fixed: Boolean(book.cast) }}
     />

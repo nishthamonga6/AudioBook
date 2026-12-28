@@ -4,6 +4,7 @@ process.env.BUILD_STAMP ??= String(Date.now()); // the build's helper processes 
 
 const config: NextConfig = {
   serverExternalPackages: ["pdf-parse", "pdfjs-dist", "@napi-rs/canvas", "mammoth"],
+  outputFileTracingIncludes: { "/api/discover": ["./data/discover/*.gz"] },
   poweredByHeader: false,
   env: { BUILD_STAMP: process.env.BUILD_STAMP },
 };

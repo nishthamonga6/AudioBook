@@ -4,7 +4,7 @@ import { MOODS } from "@/lib/types";
 const bookSchema = new Schema({
   userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
   title: { type: String, required: true, trim: true },
-  fileType: { type: String, enum: ["pdf", "docx", "csv", "xlsx"], required: true },
+  fileType: { type: String, enum: ["pdf", "docx", "csv", "xlsx", "discover", "story"], required: true },
   moodTags: { type: [{ type: String, enum: MOODS }], default: [] },
   totalChapters: { type: Number, required: true },
   tellerVersion: { type: Number }, // set once the storytellers have been worked out
@@ -13,6 +13,9 @@ const bookSchema = new Schema({
     type: new Schema({ narrator: String, man: String, woman: String, otherMan: String, otherWoman: String }, { _id: false }),
     default: undefined,
   },
+  author: { type: String, trim: true },
+  /** Which book of lib/discover.ts this is. */
+  freeId: { type: String },
   createdAt: { type: Date, default: Date.now },
 });
 bookSchema.index({ userId: 1, createdAt: -1 });

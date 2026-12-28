@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "ambient": "node scripts/make-ambient.mjs",
+    "discover": "tsx scripts/make-discover.mts",
     "icons": "tsx scripts/make-icons.mts"
   },
   "dependencies": {
