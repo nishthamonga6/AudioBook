@@ -8,6 +8,7 @@ import { Header } from "./Header";
 import { InstallHint } from "./InstallHint";
 import { Reader } from "./Reader";
 import { megabytes } from "./SaveOffline";
+import { Synced } from "./Synced";
 
 const online = {
   subscribe(fn: () => void) {
@@ -108,6 +109,7 @@ export function Saved() {
             </section>
           ))}
         </div>
+        {connected && <Synced />}
         <InstallHint className="mt-10" />
       </main>
     </>
@@ -126,5 +128,5 @@ function SavedReader({ chapters, start, onBack }: { chapters: SavedChapter[]; st
   const offline = useMemo(() => ({ onBack }), [onBack]);
   if (!metas) return null;
   const { bookId, userId, bookTitle } = first[0];
-  return <Reader bookId={bookId} userId={userId} title={bookTitle} chapters={metas} startId={(metas.find((m) => m.chapterNumber === start) ?? metas[0]).id} provider="browser" offline={offline} />;
+  return <Reader bookId={bookId} userId={userId} title={bookTitle} chapters={metas} startId={(metas.find((m) => m.chapterNumber === start) ?? metas[0]).id} offline={offline} />;
 }

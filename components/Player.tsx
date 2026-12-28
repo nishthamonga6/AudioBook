@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { ChevronLeft, ChevronRight, LoaderCircle, Pause, Play, RotateCcw, RotateCw, X } from "lucide-react";
-import type { Cast } from "@/lib/player/direction";
+import type { FullCast } from "@/lib/player/cast";
 import type { NarrationEngine, PlayerState, Provider } from "@/lib/player/engine";
 import { studioProgress } from "@/lib/player/studio";
 import { clock } from "@/lib/timeline";
@@ -18,9 +18,12 @@ interface Props {
   tone: string;
   score: Score;
   voices: Provider[];
-  cast: Cast;
+  cast: FullCast;
+  fixed: boolean;
+  /** Shown while the basic voice reads because this device cannot do better. */
+  note: string | null;
   onVoices: (p: Provider) => void;
-  onCast: (change: Partial<Cast>) => void;
+  onCast: (change: Partial<FullCast>) => void;
   hasPrevious: boolean;
   hasNext: boolean;
   onPrevious: () => void;
@@ -28,7 +31,7 @@ interface Props {
 }
 const SPEEDS = [0.75, 0.9, 1, 1.15, 1.25, 1.5, 1.75, 2];
 
-export function Player({ engine, state, segment, tone, score, voices, cast, onVoices, onCast, hasPrevious, hasNext, onPrevious, onNext }: Props) {
+export function Player({ engine, state, segment, tone, score, voices, cast, fixed, note, onVoices, onCast, hasPrevious, hasNext, onPrevious, onNext }: Props) {
   const off = !engine;
   const loaded = useSyncExternalStore(studioProgress.subscribe, studioProgress.get, () => null);
   const waiting = state.provider === "studio" && loaded !== null && state.status !== "idle";
@@ -58,6 +61,7 @@ export function Player({ engine, state, segment, tone, score, voices, cast, onVo
           <button onClick={() => engine?.dismissNotice()} aria-label="Dismiss" className="-my-3 grid size-11 shrink-0 place-items-center text-soft hover:text-paper"><X size={15} /></button>
         </p>
       )}
+      {note && !waiting && !state.notice && <p role="status" className="absolute inset-x-0 bottom-full bg-panel px-5 py-2.5 text-center text-sm">{note}</p>}
       <div className="flex items-center gap-3 text-xs tabular-nums text-soft">
         <span className="w-10">{clock(at)}</span>
         <input
@@ -121,7 +125,7 @@ export function Player({ engine, state, segment, tone, score, voices, cast, onVo
               {SPEEDS.map((s) => <option key={s} value={s}>{s}×</option>)}
             </select>
           </label>
-          <VoiceMenu voices={voices} current={state.provider} cast={cast} disabled={off} onVoices={onVoices} onCast={onCast} />
+          <VoiceMenu voices={voices} current={state.provider} cast={cast} fixed={fixed} disabled={off} onVoices={onVoices} onCast={onCast} />
           <Ambient score={score} playing={playing || (heard && state.status === "loading")} />
         </div>
       </div>

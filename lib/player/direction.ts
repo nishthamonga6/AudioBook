@@ -1,9 +1,10 @@
 import { speech } from "../analysis/speech";
 import type { Mood, Pov, Segment } from "../types";
+import { fullCast, MEN, type Cast, type Sound } from "./cast";
 import { heat } from "./heat";
 
-/** "auto" follows whoever tells the chapter. */
-export type NarratorVoice = "auto" | "female" | "male";
+export { madeWith, MEN } from "./cast";
+export type { Cast, ManVoice, NarratorVoice } from "./cast";
 
 /** Instructions for one line: who speaks, and how they say it. */
 export interface Direction {
@@ -16,33 +17,6 @@ export interface Direction {
   delivery: number;
   sound?: Sound;
 }
-
-export interface Sound {
-  /** Below 1 is deeper, and the speaker sounds bigger. */
-  pitch: number;
-  /** Extra chest tone, in dB. */
-  bass: number;
-}
-
-export type ManVoice = "manly" | "husky" | "smooth" | "deep";
-/** The choices under "His voice". */
-export const MEN: Record<ManVoice, { name: string; voice: string; sound?: Sound }> = {
-  // Naturally low, so it hardly needs shaping. Too much of the lively melody made him sound girlish.
-  manly: { name: "Deep and manly", voice: "am_onyx", sound: { pitch: 0.97, bass: 1.5 } },
-  husky: { name: "Husky", voice: "am_liam", sound: { pitch: 0.97, bass: 1 } },
-  smooth: { name: "Smooth", voice: "am_fenrir" },
-  deep: { name: "Extra deep", voice: "am_michael", sound: { pitch: 0.86, bass: 3 } },
-};
-
-/** The listener's choices. */
-export interface Cast {
-  narrator: NarratorVoice;
-  man: ManVoice;
-}
-
-/** Raise this when the acting changes, so recordings made the old way are made again. */
-const ACTING = 2;
-export const madeWith = ({ man }: Cast) => `${ACTING}-${man}`;
 
 type Manner = "soft" | "loud" | null;
 const SOFT = /\b(whisper(?:s|ed)?|murmur(?:s|ed)?|breathe[sd]?|sigh(?:s|ed)?|purr(?:s|ed)?|croon(?:s|ed)?|moan(?:s|ed)?|softly|quietly|gently|hoarsely|under (?:his|her|my) breath)\b/i;
@@ -61,10 +35,6 @@ export function mannerOf(segments: Segment[], index: number): Manner {
   }
   return /!["”’]?$/.test(s.text) && s.mood === "dramatic" ? "loud" : null;
 }
-
-const WOMAN = { teller: "af_heart", other: "af_bella" };
-/** Another man, in a chapter told by him. */
-const otherMan = (man: ManVoice) => (MEN[man].voice === "am_michael" ? "am_fenrir" : "am_michael");
 
 // Bella and Fenrir have the widest range, so borrowing their melody adds feeling. Measured on test
 // lines, this stays the same person; mixing in the sound of a breathy voice did not.
@@ -115,7 +85,8 @@ export const withScenePauses = (segments: Segment[]): Segment[] =>
         : s,
   );
 
-export function direct(segments: Segment[], index: number, { narrator, man }: Cast): Direction {
+export function direct(segments: Segment[], index: number, cast: Cast): Direction {
+  const { narrator, man, woman, otherMan, otherWoman } = fullCast(cast);
   const s = segments[index];
   const telling = !speech(segments)[index];
   const teller = narrator !== "auto" ? narrator : s.pov === "male" ? "male" : "female";
@@ -124,7 +95,7 @@ export function direct(segments: Segment[], index: number, { narrator, man }: Ca
   // speaking gets another voice.
   const first = segments.findIndex((x, i) => !speech(segments)[i] && x.pov !== "narrator");
   const own = telling || (!s.other && segments[first]?.pov === gender);
-  const voice = gender === "male" ? (s.other ? otherMan(man) : MEN[man].voice) : own ? WOMAN.teller : WOMAN.other;
+  const voice = gender === "male" ? (s.other ? otherMan : MEN[man].voice) : own ? woman : otherWoman;
   const feeling = s.mood === "sensual" ? passion(segments, index) : FEELING[s.mood];
   let { gain } = feeling;
   let delivery = feeling.melody[gender];

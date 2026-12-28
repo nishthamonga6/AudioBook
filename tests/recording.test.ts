@@ -20,7 +20,8 @@ test("a recording is one small MP3 that knows where every line starts", async ()
   assert.equal(seconds, 8);
   const bytes = new Uint8Array(await blob.arrayBuffer());
   assert.ok(bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0, "starts with an MP3 frame");
-  assert.ok(Math.abs(blob.size - 8 * 6000) < 2500, `48 kbps, got ${blob.size}`);
+  assert.equal(bytes[3] >> 6, 3, "mono");
+  assert.ok(Math.abs(blob.size - 8 * 4000) < 2500, `32 kbps, got ${blob.size}`);
 });
 
 test("time and line translate both ways, pauses included", () => {

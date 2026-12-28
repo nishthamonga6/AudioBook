@@ -1,4 +1,5 @@
 import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
+import { VOICE_TYPES } from "@/lib/player/choose";
 
 const userSchema = new Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
@@ -6,6 +7,11 @@ const userSchema = new Schema({
   name: { type: String, required: true, trim: true },
   /** When they said they are 18 or older. Accounts from before the question do not have it. */
   adultConfirmedAt: { type: Date },
+  /** Which kind of voices they prefer, and the male voice for books that have none yet. */
+  voice: {
+    type: new Schema({ type: { type: String, enum: VOICE_TYPES }, man: String }, { _id: false }),
+    default: undefined,
+  },
   createdAt: { type: Date, default: Date.now },
 });
 

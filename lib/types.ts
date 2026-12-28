@@ -61,7 +61,18 @@ export interface ChapterMeta {
   /** There is a recording to play on any device. */
   recorded: boolean;
   made?: string;
+  /** Its recording was deleted by hand. */
+  audioOff?: boolean;
   minutes: number;
+}
+
+/** Everything synced to the account, for the Saved page. */
+export interface SyncedAudio {
+  used: number;
+  limit: number;
+  /** What still fits. Less than limit - used when the shared database is nearly full. */
+  left: number;
+  books: { id: string; title: string; chapters: { id: string; chapterNumber: number; title: string; bytes: number; outdated: boolean }[] }[];
 }
 
 export interface ChapterData {

@@ -8,6 +8,11 @@ const bookSchema = new Schema({
   moodTags: { type: [{ type: String, enum: MOODS }], default: [] },
   totalChapters: { type: Number, required: true },
   tellerVersion: { type: Number }, // set once the storytellers have been worked out
+  /** The voices of its characters (FullCast in lib/player/cast.ts), fixed once a computer has opened the book. */
+  cast: {
+    type: new Schema({ narrator: String, man: String, woman: String, otherMan: String, otherWoman: String }, { _id: false }),
+    default: undefined,
+  },
   createdAt: { type: Date, default: Date.now },
 });
 bookSchema.index({ userId: 1, createdAt: -1 });

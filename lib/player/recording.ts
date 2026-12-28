@@ -1,13 +1,12 @@
 import type { ChapterAudio, Segment } from "../types";
-import { PIECE_BYTES } from "../upload-limit";
+import { AUDIO_KBPS, PIECE_BYTES } from "../upload-limit";
 
 const RATE = 24000; // what the voice model makes
-const KBPS = 48;
 
 /** Joins lines and the silences between them into one MP3, which every phone, tablet and computer can play. */
 export async function recorder() {
   const { Mp3Encoder } = await import("@breezystack/lamejs");
-  const encoder = new Mp3Encoder(1, RATE, KBPS);
+  const encoder = new Mp3Encoder(1, RATE, AUDIO_KBPS);
   const parts: Uint8Array[] = [];
   const cues: number[] = [];
   let samples = 0;

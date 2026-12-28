@@ -1,3 +1,5 @@
+import { keptType } from "./choices";
+import { deviceOf } from "./choose";
 import type { Direction } from "./direction";
 
 // One worker for the whole visit, so the model is loaded once and shared by every chapter.
@@ -33,7 +35,7 @@ export const studioReady = () => ready;
 
 /** For pages before the reader: wakes the voices early if this device will use them. */
 export async function warmIfUseful() {
-  if ((localStorage.getItem("voxbook-voice") ?? "studio") === "studio" && (await studioSupported())) await warmStudio(true);
+  if ((keptType() ?? "studio") === "studio" && (await studioSupported())) await warmStudio(true);
 }
 
 /** Is the model already on this device or on this server? */
@@ -45,7 +47,8 @@ async function studioIsNear() {
 export async function studioSupported() {
   try {
     const gpu = (navigator as unknown as { gpu?: { requestAdapter(): Promise<object | null> } }).gpu;
-    return !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) && Boolean(await gpu?.requestAdapter());
+    // The voices need more memory than a phone or tablet gives a page.
+    return deviceOf(navigator.userAgent, navigator.maxTouchPoints) === "computer" && Boolean(await gpu?.requestAdapter());
   } catch {
     return false;
   }

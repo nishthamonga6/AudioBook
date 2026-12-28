@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { handleUser, HttpError, ownedChapter, readJson } from "@/lib/http";
 import { allow } from "@/lib/rate-limit";
-import { MAX_AUDIO_PIECES, MAX_RECORDINGS_MB, PIECE_BYTES } from "@/lib/upload-limit";
+import { audioRoom, deleteAudio } from "@/lib/synced-audio";
+import { FULL, MAX_AUDIO_PIECES, PIECE_BYTES } from "@/lib/upload-limit";
 import { AudioPiece } from "@/models/AudioPiece";
 import { Chapter } from "@/models/Chapter";
 
@@ -45,14 +46,8 @@ export function POST(req: Request, { params }: Context) {
     const data = Buffer.from(await req.arrayBuffer());
     if (!data.length || data.length > PIECE_BYTES) throw new HttpError(400, "That part of the recording was not valid.");
 
-    // The recording this one replaces does not count, because it is deleted at the end.
-    const [used] = await AudioPiece.aggregate<{ bytes: number }>([
-      { $match: { userId, $or: [{ chapterId: { $ne: chapter._id } }, { make }] } },
-      { $group: { _id: null, bytes: { $sum: "$bytes" } } },
-    ]);
-    if ((used?.bytes ?? 0) + data.length > MAX_RECORDINGS_MB * 1024 * 1024) {
-      throw new HttpError(413, `Your recordings fill the ${MAX_RECORDINGS_MB} MB there is room for. Remove some from chapters you have finished.`, "full");
-    }
+    const { left } = await audioRoom(userId, { chapterId: chapter._id, make });
+    if (data.length > left) throw new HttpError(413, FULL, "full");
     await AudioPiece.updateOne(
       { _id: `${chapter._id}:${make}:${index}` },
       { $set: { userId, bookId: chapter.bookId, chapterId: chapter._id, make, index, bytes: data.length, data, expiresAt: new Date(Date.now() + 6 * 3600_000) } },
@@ -68,7 +63,7 @@ export function PUT(req: Request, { params }: Context) {
     const { chapter } = await ownedChapter(userId, (await params).chapterId);
     const body = await readJson(req);
     const make = String(body.make ?? "");
-    const made = typeof body.made === "string" && /^[\w-]{1,40}$/.test(body.made) ? body.made : undefined;
+    const made = typeof body.made === "string" && /^[\w-]{1,80}$/.test(body.made) ? body.made : undefined;
     const seconds = Number(body.seconds);
     const cues = Array.isArray(body.cues) ? body.cues.map(Number) : [];
     const lines = chapter.analyzedSegments.length;
@@ -82,7 +77,7 @@ export function PUT(req: Request, { params }: Context) {
       throw new HttpError(409, "Part of the recording did not arrive. Please make it again.");
     }
     await AudioPiece.updateMany({ chapterId: chapter._id, userId, make }, { $unset: { expiresAt: 1 } });
-    await Chapter.updateOne({ _id: chapter._id }, { $set: { audio: { make, pieces: parts.length, size, seconds, cues, made } } });
+    await Chapter.updateOne({ _id: chapter._id }, { $set: { audio: { make, pieces: parts.length, size, seconds, cues, made } }, $unset: { audioOff: 1 } });
     await AudioPiece.deleteMany({ chapterId: chapter._id, userId, make: { $ne: make } });
     return NextResponse.json({ ok: true });
   });
@@ -91,8 +86,7 @@ export function PUT(req: Request, { params }: Context) {
 export function DELETE(_req: Request, { params }: Context) {
   return handleUser(async ({ userId }) => {
     const { chapter } = await ownedChapter(userId, (await params).chapterId);
-    await Chapter.updateOne({ _id: chapter._id }, { $unset: { audio: 1 } });
-    await AudioPiece.deleteMany({ chapterId: chapter._id, userId });
+    await deleteAudio(userId, [chapter._id]);
     return NextResponse.json({ ok: true });
   });
 }

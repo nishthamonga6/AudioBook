@@ -1,9 +1,10 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Smartphone } from "lucide-react";
 import { api } from "@/lib/api";
 import { madeWith, type Cast } from "@/lib/player/direction";
-import { maker } from "@/lib/player/maker";
+import { maker, type MakerState } from "@/lib/player/maker";
 import { studioReady } from "@/lib/player/studio";
 import type { ChapterMeta } from "@/lib/types";
 
@@ -17,9 +18,10 @@ interface Props {
   cast: Cast;
   /** Who is logged in: the other devices must use the same account. */
   account?: string;
-  onChange: (id: string, recorded: boolean) => void;
+  /** With the voices it was made with, or null when the recording is gone. */
+  onChange: (id: string, made: string | null) => void;
 }
-const empty = { queue: [], progress: 0, done: [], error: "", held: false };
+const empty: MakerState = { queue: [], progress: 0, done: [], error: "", held: false };
 const AHEAD = 5;
 
 /** Makes a chapter once on the computer, so that it sounds the same on every device. */
@@ -28,7 +30,7 @@ export function Recording({ chapter, chapters, canMake, handheld, cast, account,
   const [error, setError] = useState("");
   const last = work.done.at(-1);
   useEffect(() => {
-    if (last) onChange(last, true);
+    if (last) onChange(last.id, last.made);
   }, [last, onChange]);
 
   const how = madeWith(cast);
@@ -38,7 +40,7 @@ export function Recording({ chapter, chapters, canMake, handheld, cast, account,
   useEffect(() => {
     if (!auto) return;
     const at = chapters.findIndex((c) => c.id === chapter.id);
-    const next = chapters.slice(at).filter((c, i) => (i === 0 || !c.isCompleted) && !(c.recorded && c.made === how)).slice(0, AHEAD);
+    const next = chapters.slice(at).filter((c, i) => (i === 0 || !c.isCompleted) && !c.audioOff && !(c.recorded && c.made === how)).slice(0, AHEAD);
     // Never starts the big download of the voices by itself.
     const timer = setInterval(() => {
       if (!studioReady()) return;
@@ -50,18 +52,18 @@ export function Recording({ chapter, chapters, canMake, handheld, cast, account,
 
   if (!auto) return null;
   const missing = chapters.filter((c) => !(c.recorded && c.made === how));
-  const at = work.queue.indexOf(chapter.id);
-  const making = chapters.find((c) => c.id === work.queue[0]);
+  const at = work.queue.findIndex((job) => job.id === chapter.id);
+  const making = chapters.find((c) => c.id === work.queue[0]?.id);
   const link = "ul tap text-soft hover:text-paper";
   async function remove() {
     setError("");
-    await api(`/api/chapters/${chapter.id}/audio`, "DELETE").then(() => onChange(chapter.id, false), (e: Error) => setError(e.message));
+    await api(`/api/chapters/${chapter.id}/audio`, "DELETE").then(() => onChange(chapter.id, null), (e: Error) => setError(e.message));
   }
   return (
     <section aria-label="Recording for other devices" className="mb-8 rounded-xl bg-panel p-4 text-sm">
       <p className="flex items-center gap-2.5">
         <Smartphone size={16} className={good ? "text-butter" : "text-soft"} />
-        {good ? "Recorded. It sounds the same on your phone and tablet." : chapter.recorded ? "Your phone still has an older recording of this chapter." : "This chapter is not on your phone and tablet yet."}
+        {good ? "Recorded. It sounds the same on your phone and tablet." : chapter.recorded ? "Outdated: this recording has the voices from before your change." : "This chapter is not on your phone and tablet yet."}
       </p>
       {account && <p className="mt-2 leading-relaxed text-soft [overflow-wrap:anywhere]">On your phone, log in with the same account: <span className="text-paper">{account}</span></p>}
       {work.queue.length > 0 && (
@@ -76,12 +78,13 @@ export function Recording({ chapter, chapters, canMake, handheld, cast, account,
       )}
       <div className="mt-4 flex flex-wrap gap-x-6 gap-y-6">
         {!good && at < 0 && <button className={link} onClick={() => maker.add([chapter.id], cast)}>Record for all devices</button>}
-        {missing.length > 1 && missing.some((c) => !work.queue.includes(c.id)) && (
+        {missing.length > 1 && missing.some((c) => !work.queue.some((job) => job.id === c.id)) && (
           <button className={link} onClick={() => maker.add(missing.map((c) => c.id), cast)}>Record all {missing.length} chapters</button>
         )}
         {work.queue.length > 0 && <button className={link} onClick={() => maker.stop()}>Stop</button>}
         {good && at < 0 && <button className={link} onClick={() => maker.add([chapter.id], cast)}>Record again</button>}
         {chapter.recorded && at < 0 && <button className={link} onClick={remove}>Remove recording</button>}
+        <Link className={link} href="/saved#synced">Storage</Link>
       </div>
       {(error || work.error) && <p role="alert" className="mt-2 text-romantic">{error || work.error}</p>}
     </section>

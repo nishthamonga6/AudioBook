@@ -221,9 +221,11 @@ export class NarrationEngine {
     // Once the device's voice has started a chapter it keeps going: no change of person halfway.
     const waiting = this.state.provider === "studio" && (this.basic || !this.studio.ready());
     if (waiting && !this.basic) this.studio.warm();
-    this.basic = waiting;
+    // An older recording of these people is closer than the device's voice.
+    if (waiting && this.tape) this.set({ provider: "recording", notice: "The expressive voices are still loading, so this is the older recording." });
+    this.basic = waiting && !this.tape;
     if (this.state.provider === "recording" && this.tape) void this.playTape(run, this.tape);
-    else if (this.state.provider !== "browser" && !waiting) void this.playClip(run);
+    else if (this.state.provider !== "browser" && !this.basic) void this.playClip(run);
     else this.speak(run);
   }
 
@@ -358,7 +360,7 @@ export class NarrationEngine {
         return;
       }
       const why = err instanceof Error ? err.message : "The voice service did not answer.";
-      this.set({ provider: "browser", notice: `${why} Carrying on with your device's voices.` });
+      this.set(this.tape ? { provider: "recording", notice: `${why} Carrying on with the recording.` } : { provider: "browser", notice: `${why} Carrying on with your device's voices.` });
       this.start();
     }
   }

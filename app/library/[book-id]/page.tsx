@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Reader } from "@/components/Reader";
 import { requireSession } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
+import { fullCast } from "@/lib/player/cast";
 import { minutesFor } from "@/lib/timeline";
 import { hasElevenLabs } from "@/lib/tts/elevenlabs";
 import type { ChapterMeta } from "@/lib/types";
@@ -31,11 +32,11 @@ export default async function ReaderPage(props: Props) {
   const book = await findBook(props);
   if (!book) notFound();
   const rows = await Chapter.find({ bookId: book._id })
-    .select("chapterNumber title isCompleted wordCount lastPositionSeconds audio.make audio.made")
+    .select("chapterNumber title isCompleted wordCount lastPositionSeconds audio.make audio.made audioOff")
     .sort({ chapterNumber: 1 })
     .lean();
   if (!rows.length) notFound();
-  const user = await User.findById(book.userId).select("email").lean();
+  const user = await User.findById(book.userId).select("email voice").lean();
 
   const query = await props.searchParams;
   const wanted = Number(query.chapter);
@@ -52,18 +53,20 @@ export default async function ReaderPage(props: Props) {
     isCompleted: c.isCompleted,
     recorded: Boolean(c.audio?.make),
     made: c.audio?.made ?? undefined,
+    audioOff: c.audioOff ?? undefined,
     minutes: minutesFor(c.wordCount),
   }));
   return (
     <Reader
       bookId={book._id.toString()}
       userId={book.userId.toString()}
-      account={user?.email}
+      email={user?.email}
       title={book.title}
       chapters={chapters}
       startId={start._id.toString()}
       startAt={Number.isInteger(line) && line >= 0 && start.chapterNumber === wanted ? { line, play: query.play === "1" } : undefined}
-      provider={hasElevenLabs() ? "elevenlabs" : "browser"}
+      elevenlabs={hasElevenLabs()}
+      choices={{ type: user?.voice?.type ?? null, cast: fullCast(book.cast, user?.voice?.man), fixed: Boolean(book.cast) }}
     />
   );
 }

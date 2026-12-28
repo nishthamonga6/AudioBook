@@ -34,6 +34,8 @@ const chapterSchema = new Schema({
     type: new Schema({ make: String, pieces: Number, size: Number, seconds: Number, cues: [Number], made: String }, { _id: false }),
     default: undefined,
   },
+  /** The listener deleted the recording, so it is not made again by itself. */
+  audioOff: { type: Boolean },
   narrationBlocked: { type: Boolean, default: false },
 });
 chapterSchema.index({ bookId: 1, chapterNumber: 1 }, { unique: true });

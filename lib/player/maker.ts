@@ -1,23 +1,29 @@
 import type { ChapterData } from "../types";
 import { api } from "../api";
+import { buildTimeline } from "../timeline";
+import { AUDIO_KBPS, FULL } from "../upload-limit";
 import { direct, madeWith, withScenePauses, type Cast } from "./direction";
 import { spokenText } from "./heat";
 import { recorder, storeRecording } from "./recording";
 import { studioClip } from "./studio";
 
+/** One chapter, with the voices of its own book. */
+export interface Job {
+  id: string;
+  cast: Cast;
+}
 export interface MakerState {
   /** Chapters still to do; the first one is being made. */
-  queue: string[];
+  queue: Job[];
   /** 0 to 1, of the first one. */
   progress: number;
-  done: string[];
+  done: { id: string; made: string }[];
   error: string;
   /** Waiting, because the listener needs the voices now. */
   held: boolean;
 }
 // Kept outside the page, so it carries on while the listener opens other chapters or the library.
 let state: MakerState = { queue: [], progress: 0, done: [], error: "", held: false };
-let cast: Cast = { narrator: "auto", man: "manly" };
 let running = false;
 const listeners = new Set<() => void>();
 const set = (patch: Partial<MakerState>) => {
@@ -27,21 +33,28 @@ const set = (patch: Partial<MakerState>) => {
 export const maker = {
   subscribe: (fn: () => void) => (listeners.add(fn), () => void listeners.delete(fn)),
   get: () => state,
-  add(chapterIds: string[], chosen: Cast) {
-    cast = chosen;
+  add(chapterIds: string[], cast: Cast) {
     localStorage.removeItem(OFF);
     byHand = true;
-    set({ queue: [...state.queue, ...chapterIds.filter((id) => !state.queue.includes(id))], error: "" });
+    set({ queue: [...state.queue, ...jobs(chapterIds, cast)], error: "" });
     void work();
   },
   /** Without anybody asking: chapters opened on this computer, so that the phone has them too. */
-  auto(chapterIds: string[], chosen: Cast) {
-    const fresh = chapterIds.filter((id) => !tried.has(id + madeWith(chosen)) && !state.queue.includes(id));
+  auto(chapterIds: string[], cast: Cast) {
+    const fresh = jobs(chapterIds, cast).filter(({ id }) => !tried.has(id + madeWith(cast)));
     if (localStorage.getItem(OFF) || state.error || !fresh.length) return;
-    if (!running) cast = chosen;
-    if (madeWith(cast) !== madeWith(chosen)) return;
     set({ queue: [...state.queue, ...fresh] });
     void work();
+  },
+  /** The voices of a book changed: what is waiting or half made is made with the new ones. */
+  recast(chapterIds: string[], cast: Cast) {
+    const old = (job: Job) => chapterIds.includes(job.id) && madeWith(job.cast) !== madeWith(cast);
+    if (state.queue.some(old)) set({ queue: state.queue.map((job) => (old(job) ? { id: job.id, cast } : job)) });
+  },
+  /** Recordings were deleted, so there is room again. */
+  freed() {
+    tried.clear();
+    set({ error: "" });
   },
   stop() {
     localStorage.setItem(OFF, "1");
@@ -53,6 +66,7 @@ export const maker = {
   },
 };
 const OFF = "voxbook-auto-record-off";
+const jobs = (chapterIds: string[], cast: Cast) => chapterIds.filter((id) => !state.queue.some((job) => job.id === id)).map((id) => ({ id, cast }));
 const tried = new Set<string>();
 let byHand = false;
 const unheld = () =>
@@ -64,8 +78,9 @@ const unheld = () =>
 
 const warn = (e: BeforeUnloadEvent) => byHand && e.preventDefault();
 
-async function make(id: string) {
-  const wanted = () => state.queue[0] === id;
+async function make(job: Job) {
+  const { id, cast } = job;
+  const wanted = () => state.queue[0] === job;
   const analyse = () => api<ChapterData>("/api/analyze-chapter", "POST", { chapterId: id, quick: false });
   let data = await analyse();
   // The AI was busy. A recording is kept, so it is worth one more try.
@@ -75,6 +90,9 @@ async function make(id: string) {
   }
   if (data.blocked || !data.segments.length) return;
   const lines = withScenePauses(data.segments);
+  // Asked before the work, not after it. Lines come out a little longer or shorter than estimated.
+  const { left } = await api<{ left: number }>(`/api/audio?for=${id}`, "GET");
+  if (buildTimeline(lines).total * 1.2 * AUDIO_KBPS * 125 > left) throw new Error(FULL);
   const tape = await recorder();
   for (let i = 0; i < lines.length; i++) {
     await unheld();
@@ -86,7 +104,7 @@ async function make(id: string) {
   }
   if (!wanted()) return;
   await storeRecording(id, tape.finish(), madeWith(cast));
-  set({ done: [...state.done, id] });
+  set({ done: [...state.done, { id, made: madeWith(cast) }] });
 }
 
 async function work() {
@@ -104,15 +122,15 @@ async function work() {
 async function workThrough() {
   window.addEventListener("beforeunload", warn);
   while (state.queue.length) {
-    const [id] = state.queue;
+    const [job] = state.queue;
     set({ progress: 0 });
-    tried.add(id + madeWith(cast));
+    tried.add(job.id + madeWith(job.cast));
     try {
-      await make(id);
+      await make(job);
     } catch (e) {
       set({ queue: [], error: (e as Error).message });
     }
-    if (state.queue[0] === id) set({ queue: state.queue.slice(1) });
+    if (state.queue[0] === job) set({ queue: state.queue.slice(1) });
   }
   window.removeEventListener("beforeunload", warn);
 }

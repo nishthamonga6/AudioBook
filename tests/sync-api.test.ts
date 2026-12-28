@@ -1,0 +1,70 @@
+// Talks to a running VoxBook: VOXBOOK_URL=http://localhost:3000 npm test. Use a local one, because it makes accounts.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+const URL_ = process.env.VOXBOOK_URL;
+const json = { "content-type": "application/json" };
+
+test("voices and synced audio belong to one account", { skip: !URL_ && "set VOXBOOK_URL" }, async () => {
+  const person = async () => {
+    const res = await fetch(`${URL_}/api/auth/signup`, { method: "POST", headers: json, body: JSON.stringify({ name: "Test", email: `test-${crypto.randomUUID()}@example.com`, password: crypto.randomUUID(), adult: "yes" }) });
+    const cookie = res.headers.get("set-cookie")!.split(";")[0];
+    const call = async (path: string, method = "GET", body?: unknown) => {
+      const raw = body instanceof Uint8Array || body instanceof FormData;
+      const r = await fetch(URL_ + path, { method, headers: { cookie, ...(raw ? {} : json) }, body: body === undefined ? undefined : raw ? (body as BodyInit) : JSON.stringify(body) });
+      const text = await r.text();
+      return { status: r.status, text, body: r.headers.get("content-type")?.includes("json") ? JSON.parse(text) : null };
+    };
+    return call;
+  };
+  const [me, other] = [await person(), await person()];
+  const upload = async (title: string) => {
+    const form = new FormData();
+    form.set("title", title);
+    form.set("file", new File(['chapter,text\n"One","The wind blows down the street and I look at the window."'], "a.csv"));
+    return (await me("/api/upload", "POST", form)).body.id as string;
+  };
+  const [book, second] = [await upload("First"), await upload("Second")];
+  try {
+    // Voices
+    assert.deepEqual((await me(`/api/voices?book=${book}`)).body, { type: null, fixed: false, cast: { narrator: "auto", man: "manly", woman: "af_heart", otherMan: "am_michael", otherWoman: "af_bella" } });
+    const first = await me("/api/voices", "PATCH", { bookId: book, first: true, cast: { man: "husky" } });
+    assert.equal(first.body.cast.man, "husky");
+    const later = await me("/api/voices", "PATCH", { bookId: book, first: true, cast: { man: "deep" } });
+    assert.equal(later.body.cast.man, "husky", "a second computer does not overwrite the choice");
+    assert.equal((await me("/api/voices", "PATCH", { bookId: second, first: true, cast: {} })).body.cast.man, "husky", "a new book gets the account's male voice");
+    await me("/api/voices", "PATCH", { bookId: book, cast: { man: "deep", woman: "af_bella" }, type: "studio" });
+    const now = (await me(`/api/voices?book=${book}`)).body;
+    assert.deepEqual([now.type, now.fixed, now.cast.man, now.cast.woman, now.cast.otherMan], ["studio", true, "deep", "af_bella", "am_fenrir"]);
+    assert.equal((await me(`/api/voices?book=${second}`)).body.cast.man, "husky", "another book keeps its voices");
+    assert.equal((await me("/api/voices", "PATCH", { bookId: book, cast: { man: "robot" } })).status, 400);
+    assert.equal((await other(`/api/voices?book=${book}`)).status, 404);
+    assert.equal((await other("/api/voices", "PATCH", { bookId: book, cast: { man: "manly" } })).status, 404);
+
+    // Audio
+    const [, chapter] = (await me(`/library/${book}`)).text.match(/([a-f0-9]{24})\\?",\\?"chapterNumber/)!;
+    const data = (await me("/api/analyze-chapter", "POST", { chapterId: chapter, quick: true })).body;
+    const at = `/api/chapters/${chapter}/audio`;
+    const part = `${at}?make=testtest1&index=0`;
+    assert.equal((await me(part, "POST", new Uint8Array(4000))).status, 200);
+    const finish = { make: "testtest1", size: 4000, seconds: 50, cues: data.segments.map((_: unknown, i: number) => i), made: "2-husky" };
+    assert.equal((await other(part, "POST", new Uint8Array(4000))).status, 404);
+    assert.equal((await me(at, "PUT", finish)).status, 200);
+    const synced = (await me("/api/audio")).body;
+    assert.equal(synced.used, 4000);
+    assert.deepEqual(synced.books[0].chapters.map((c: { bytes: number; outdated: boolean }) => [c.bytes, c.outdated]), [[4000, true]], "made with his old voice");
+    await me("/api/voices", "PATCH", { bookId: book, cast: { man: "husky", woman: "af_heart" } });
+    assert.equal((await me("/api/audio")).body.books[0].chapters[0].outdated, false);
+    assert.deepEqual((await other("/api/audio")).body.books, []);
+    assert.equal((await other(`/api/audio?for=${chapter}`)).status, 404);
+    assert.equal((await other(part)).status, 404);
+    assert.equal((await other("/api/audio", "DELETE", { chapters: [chapter] })).status, 404);
+    assert.equal((await fetch(URL_ + part)).status, 401);
+    assert.equal((await fetch(`${URL_}/api/audio`)).status, 401);
+    assert.equal((await me("/api/audio", "DELETE", { chapters: [chapter] })).status, 200);
+    assert.equal((await me("/api/audio")).body.used, 0);
+    assert.equal((await me(part)).status, 404);
+  } finally {
+    for (const id of [book, second]) await me(`/api/books/${id}`, "DELETE");
+  }
+});

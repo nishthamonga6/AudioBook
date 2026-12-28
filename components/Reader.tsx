@@ -4,7 +4,10 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExterna
 import { ArrowLeft, Bookmark, Check, List, MessageSquareText, NotebookPen, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { BLANK, type MarkData } from "@/lib/marks";
-import { direct, madeWith, MEN, withScenePauses, type Cast } from "@/lib/player/direction";
+import { cleanCast, madeWith, type FullCast } from "@/lib/player/cast";
+import { keepChoices, keptChoices, loadChoices, oldMan, saveChoices, type Choices } from "@/lib/player/choices";
+import { basicNote, chooseProvider, deviceOf, type Device } from "@/lib/player/choose";
+import { direct, withScenePauses } from "@/lib/player/direction";
 import { spokenText } from "@/lib/player/heat";
 import { NarrationEngine, type PlayerState, type Provider } from "@/lib/player/engine";
 import { maker } from "@/lib/player/maker";
@@ -24,13 +27,15 @@ import { useMarks } from "./useMarks";
 interface Props {
   bookId: string;
   userId: string;
-  account?: string;
+  email?: string;
   title: string;
   chapters: ChapterMeta[];
   startId: string;
   /** Open at this sentence, as the Notes page asks for. */
   startAt?: { line: number; play: boolean };
-  provider: Provider;
+  elevenlabs?: boolean;
+  /** The voices of this book, from the account. */
+  choices?: Choices;
   /** Reading only what is saved on this device, as the Saved page does. */
   offline?: { onBack: () => void };
 }
@@ -86,7 +91,7 @@ const Page = memo(function Page({ segments, active, picked, marks, onPick }: { s
   );
 });
 
-export function Reader({ bookId, userId, account, title, chapters: initial, startId, startAt, provider, offline }: Props) {
+export function Reader({ bookId, userId, email, title, chapters: initial, startId, startAt, elevenlabs = false, choices, offline }: Props) {
   const saved = Boolean(offline);
   const cover = useRef<HTMLDivElement>(null);
   const [chapters, setChapters] = useState(initial);
@@ -106,15 +111,16 @@ export function Reader({ bookId, userId, account, title, chapters: initial, star
   const [picked, setPicked] = useState<number | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]); // chapters passed over because they are not narrated
   const lastAt = useRef(-1);
-  const prefs = useRef({ speed: 1, provider });
-  const [cast, setCast] = useState<Cast>({ narrator: "auto", man: "manly" });
-  const castRef = useRef(cast);
+  const speed = useRef(1);
+  const [account, setAccount] = useState<Choices>(() => choices ?? keptChoices(bookId));
+  const cast = account.cast;
+  const accountRef = useRef(account);
   const sample = useRef<HTMLAudioElement | null>(null);
   const [voices, setVoices] = useState<Provider[] | null>(null); // null while checking the device
   const scrolledAt = useRef(0);
-  const [handheld, setHandheld] = useState(false);
-  const live = useRef(false); // on a computer: "Expressive" was picked by hand, so do not play recordings
-  const useTape = useRef(false); // phones and tablets play recordings where there are any
+  const [device, setDevice] = useState<Device>("computer");
+  const handheld = device !== "computer";
+  const byHand = useRef<Provider | null>(null); // picked in the menu during this visit
 
   const notes = useMarks(bookId, saved);
   const marked = useMemo(() => new Map((notes.marks ?? []).filter((m) => m.chapterId === currentId).map((m) => [m.line, m])), [notes.marks, currentId]);
@@ -131,63 +137,99 @@ export function Reader({ bookId, userId, account, title, chapters: initial, star
     setCurrentId(id);
   }, []);
 
-  // Decide on the voices once: the saved choice, else the best this device can do.
+  /** Takes over what the account says. True when the people sound different from before. */
+  const adopt = useCallback((next: Choices) => {
+    const before = madeWith(accountRef.current.cast);
+    accountRef.current = next;
+    setAccount(next);
+    if (!saved) keepChoices(bookId, next);
+    if (madeWith(next.cast) === before) return false;
+    maker.recast(initial.map((c) => c.id), next.cast);
+    return true;
+  }, [bookId, saved, initial]);
+
+  // What this device can do. Which voices it uses then follows from the account.
   useEffect(() => {
-    if (saved) {
-      useTape.current = true;
-      setHandheld(navigator.maxTouchPoints > 1);
-      setVoices(["browser"]);
-      return;
-    }
+    setDevice(deviceOf(navigator.userAgent, navigator.maxTouchPoints));
+    if (saved) return setVoices(["browser"]);
     let live = true;
-    studioSupported().then((studio) => {
+    keepChoices(bookId, accountRef.current);
+    studioSupported().then(async (studio) => {
+      // The first computer that opens a book fixes its voices, so that later choices elsewhere never change them.
+      if (studio && !accountRef.current.fixed) {
+        const man = oldMan();
+        const first = await saveChoices(bookId, { first: true, cast: man ? { man } : {} }).catch(() => null);
+        if (live && first) adopt(first);
+      }
       if (!live) return;
-      // An iPad says it is a Mac, but only one of them has a touch screen.
-      useTape.current = navigator.maxTouchPoints > 1;
-      setHandheld(useTape.current);
-      const list: Provider[] = [...(provider === "elevenlabs" ? (["elevenlabs"] as const) : []), ...(studio ? (["studio"] as const) : []), "browser"];
-      const saved = localStorage.getItem("voxbook-voice") as Provider | null;
-      prefs.current.provider = saved && list.includes(saved) ? saved : list[0];
-      const man = localStorage.getItem("voxbook-man") ?? "";
-      castRef.current = {
-        narrator: "auto", // never remembered: one saved choice would read every chapter of every book
-        man: man in MEN ? (man as Cast["man"]) : "manly",
-      };
-      setCast(castRef.current);
-      setVoices(list);
-      if (prefs.current.provider === "studio") void warmStudio(true);
+      setVoices([...(elevenlabs ? (["elevenlabs"] as const) : []), ...(studio ? (["studio"] as const) : []), "browser"]);
+      if (studio && (accountRef.current.type ?? "studio") === "studio" && !elevenlabs) void warmStudio(true);
     });
     return () => { live = false; };
-  }, [provider, saved]);
+  }, [elevenlabs, saved, bookId, adopt]);
+
+  const pick = useCallback((audio: ChapterData["audio"], list: Provider[]) => chooseProvider({
+    recording: !audio ? null : saved || audio.made === madeWith(accountRef.current.cast) ? "current" : "outdated",
+    studio: list.includes("studio"),
+    elevenlabs: list.includes("elevenlabs"),
+    type: accountRef.current.type,
+    byHand: byHand.current,
+  }), [saved]);
+  /** Tells the player that the people sound different now. */
+  const useNewVoices = useCallback((e: NarrationEngine) => {
+    const next = pick(data?.audio ?? null, voices ?? ["browser"]);
+    if (next === "studio" || next !== e.state.provider) e.setProvider(next); // remakes the lines, and carries on if it was reading
+    e.prepare();
+  }, [pick, data, voices]);
+
+  // Another device may have changed the voices while this page was in the background.
+  useEffect(() => {
+    if (saved) return;
+    const look = () => {
+      const { status } = engineRef.current?.state ?? EMPTY;
+      if (document.visibilityState !== "visible" || status === "playing" || status === "loading") return;
+      loadChoices(bookId).then((next) => { if (adopt(next) && engineRef.current) useNewVoices(engineRef.current); }, () => {});
+    };
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [bookId, saved, adopt, useNewVoices]);
 
   const chooseVoices = useCallback((p: Provider) => {
-    useTape.current = p === "recording";
-    live.current = p === "studio";
-    if (p !== "recording") localStorage.setItem("voxbook-voice", p);
+    const options = (voices?.length ?? 0) + (data?.audio ? 1 : 0);
+    if (options > 1) byHand.current = p;
     engine?.setProvider(p);
-  }, [engine]);
-  const chooseCast = useCallback((change: Partial<Cast>) => {
-    castRef.current = { ...castRef.current, ...change };
-    setCast(castRef.current);
-    localStorage.setItem("voxbook-man", castRef.current.man);
-    if (!engine || !(engine.state.provider === "studio" || (engine.state.provider === "recording" && voices?.includes("studio")))) return;
-    const reading = engine.state.status === "playing" || engine.state.status === "loading";
-    engine.setProvider("studio"); // remakes the lines, and carries on if it was reading
-    if (reading || !change.man) return engine.prepare();
-    // Not reading: say something in the new voice, so the choice can be heard.
-    const line = [{ text: "You really thought I was going to let you walk away from me?", pov: "male" as const, mood: "neutral" as const, rate: 0.97, pauseAfterMs: 0, paragraph: 0 }];
+    // A phone that can only do Basic must not turn the laptop to Basic as well.
+    if (p === "recording" || !voices || voices.length < 2) return;
+    saveChoices(bookId, { type: p }).then(adopt, (e: Error) => setError(`Your choice is not saved. ${e.message}`));
+  }, [engine, voices, data, bookId, adopt]);
+  const chooseCast = useCallback(async (raw: Partial<FullCast>) => {
+    const change = cleanCast(raw);
+    setError("");
+    // A tap allows sound only for a moment, so the player for the sample is made here.
     const player = (sample.current ??= new Audio());
     player.pause();
-    const wanted = change.man;
-    studioClip(line[0].text, direct(line, 0, castRef.current), true).then((blob) => {
-      if (castRef.current.man !== wanted || (engine.state.status === "playing")) return;
+    try {
+      if (!adopt(await saveChoices(bookId, { cast: change })) || !engine) return;
+    } catch (e) {
+      return setError(`The voices did not change. ${(e as Error).message}`);
+    }
+    if (byHand.current === "recording") byHand.current = null;
+    const reading = engine.state.status === "playing" || engine.state.status === "loading";
+    useNewVoices(engine);
+    const who = (["man", "woman", "otherMan", "otherWoman"] as const).find((k) => change[k]);
+    if (reading || !who || !voices?.includes("studio")) return;
+    // Not reading: say something in the new voice, so the choice can be heard.
+    const other = who.startsWith("other");
+    const line: Segment[] = [{ text: other ? "“You really thought I was going to let you walk away from me?”" : "You really thought I was going to let you walk away from me?", pov: who === "man" || who === "otherMan" ? "male" : "female", mood: "neutral", rate: 0.97, pauseAfterMs: 0, paragraph: 0, ...(other ? { other } : {}) }];
+    const chosen = accountRef.current.cast;
+    studioClip(line[0].text, direct(line, 0, { ...chosen, narrator: "auto" }), true).then((blob) => {
+      if (accountRef.current.cast !== chosen || engine.state.status === "playing") return;
       const url = URL.createObjectURL(blob);
       player.src = url;
       player.onended = () => URL.revokeObjectURL(url);
       void player.play().catch(() => {});
     }, () => {});
-    engine.prepare();
-  }, [engine, voices]);
+  }, [engine, voices, bookId, adopt, useNewVoices]);
   useEffect(() => { if (state.status === "playing") sample.current?.pause(); }, [state.status]);
   useEffect(() => () => sample.current?.pause(), []);
   const speaking = state.provider === "studio" && (state.status === "playing" || state.status === "loading");
@@ -266,18 +308,23 @@ export function Reader({ bookId, userId, account, title, chapters: initial, star
     });
   }, []);
 
-  const setRecorded = useCallback((id: string, recorded: boolean) => setChapters((list) => list.map((c) => (c.id === id ? { ...c, recorded, made: recorded ? madeWith(castRef.current) : undefined } : c))), []);
+  const setRecorded = useCallback((id: string, made: string | null) => setChapters((list) => list.map((c) => (c.id === id ? { ...c, recorded: made !== null, made: made ?? undefined, audioOff: made === null } : c))), []);
+  const how = madeWith(cast);
+  const old = !saved && Boolean(data?.audio && data.audio.made !== how);
   // A phone's own voice sounds nothing like the cast, so say how to get the real one and watch for it.
-  const waiting = handheld && !saved && Boolean(data && !data.blocked && !data.audio) && provider !== "elevenlabs";
+  const unable = !saved && !elevenlabs && voices !== null && !voices.includes("studio");
+  const waiting = unable && Boolean(data && !data.blocked && !data.audio);
+  const watching = waiting || (unable && old);
+  const make = data?.audio?.make;
   useEffect(() => {
-    if (!waiting) return;
+    if (!watching) return;
     const timer = setInterval(() => {
       const { status } = engineRef.current?.state ?? EMPTY;
       if (document.visibilityState !== "visible" || status === "playing" || status === "loading") return; // never change the voice while it reads
-      api<ChapterData>("/api/analyze-chapter", "POST", { chapterId: currentId, quick: true }).then((d) => d.audio && (setRecorded(currentId, true), setAttempt((n) => n + 1)), () => {});
+      api<ChapterData>("/api/analyze-chapter", "POST", { chapterId: currentId, quick: true }).then((d) => d.audio && d.audio.make !== make && (setRecorded(currentId, d.audio.made ?? ""), setAttempt((n) => n + 1)), () => {});
     }, 30_000);
     return () => clearInterval(timer);
-  }, [waiting, currentId, setRecorded]);
+  }, [watching, make, currentId, setRecorded]);
 
   // One engine per chapter, plus saving the position while it plays.
   useEffect(() => {
@@ -286,7 +333,7 @@ export function Reader({ bookId, userId, account, title, chapters: initial, star
     const e = new NarrationEngine(
       latest.current.lines,
       {
-        studio: (i, urgent) => studioClip(spokenText(latest.current.lines, i), direct(latest.current.lines, i, castRef.current), urgent),
+        studio: (i, urgent) => studioClip(spokenText(latest.current.lines, i), direct(latest.current.lines, i, accountRef.current.cast), urgent),
         elevenlabs: async (i) => {
           const res = await fetch(`/api/synthesize?chapterId=${data.id}&segment=${i}&v=${latest.current.version}`);
           if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "The voice service did not answer.");
@@ -296,8 +343,7 @@ export function Reader({ bookId, userId, account, title, chapters: initial, star
       audio.current,
       { ready: studioReady, warm: () => void warmStudio() },
       data.audio && { audio: data.audio, load: () => openRecording(data.id, data.audio!) },
-      // The same file everywhere. A computer only makes the voices live when the recording is missing or out of date.
-      { startAt: data.lastPositionSeconds, ...prefs.current, ...(data.audio && (useTape.current || (!live.current && prefs.current.provider === "studio" && data.audio.made === madeWith(castRef.current))) ? { provider: "recording" as const } : {}) },
+      { startAt: data.lastPositionSeconds, speed: speed.current, provider: pick(data.audio, voices) },
     );
     let stored = Math.round(e.seconds);
     const save = () => {
@@ -308,7 +354,7 @@ export function Reader({ bookId, userId, account, title, chapters: initial, star
     };
     let last = e.state.status;
     const unsubscribe = e.subscribe(() => {
-      prefs.current = { speed: e.state.speed, provider: e.state.provider === "recording" ? prefs.current.provider : e.state.provider };
+      speed.current = e.state.speed;
       if (e.state.status !== last) {
         last = e.state.status;
         if (last === "paused") save();
@@ -328,7 +374,7 @@ export function Reader({ bookId, userId, account, title, chapters: initial, star
     if (line !== null) e.jumpTo(line, autoplay.current);
     else if (autoplay.current) e.play();
     else if (studioReady() || e.state.provider === "recording") e.prepare();
-    else if (prefs.current.provider === "studio") void warmStudio(true).then(() => engineRef.current === e && e.prepare());
+    else if (e.state.provider === "studio") void warmStudio(true).then(() => engineRef.current === e && e.prepare());
     autoplay.current = false;
     return () => {
       save();
@@ -339,7 +385,7 @@ export function Reader({ bookId, userId, account, title, chapters: initial, star
       setEngine(null);
       if (engineRef.current === e) engineRef.current = null;
     };
-  }, [data, voices, initial, markDone, open]);
+  }, [data, voices, initial, markDone, open, pick]);
 
   const turn = useRef({ previous: null as (() => void) | null, next: null as (() => void) | null });
   useEffect(() => (engine ? showOnLockScreen(engine, { title: chapter.title, book: title, cover: cover.current }, turn.current) : undefined), [engine, chapter.title, title]);
@@ -416,7 +462,7 @@ export function Reader({ bookId, userId, account, title, chapters: initial, star
                   </button>
                   <button onClick={() => open(c.id, false)} aria-current={here ? "true" : undefined} className={`group min-h-11 min-w-0 flex-1 py-2 text-left text-sm leading-snug ${here ? "text-paper" : "text-soft hover:text-paper"}`}>
                     <span className="ul" aria-current={here ? "page" : undefined}>{c.title}</span>
-                    <span className="mt-0.5 block text-xs text-soft">{c.minutes} min{c.recorded && " · on all devices"}</span>
+                    <span className="mt-0.5 block text-xs text-soft">{c.minutes} min{c.recorded && (offline || c.made === how ? " · on all devices" : " · recording outdated")}</span>
                   </button>
                 </li>
               );
@@ -441,19 +487,20 @@ export function Reader({ bookId, userId, account, title, chapters: initial, star
             Chapter {position + 1} of {chapters.length} · about {chapter.minutes} min
           </p>
           {!offline && voices && data && !data.blocked && (
-            <Recording chapter={chapter} chapters={chapters} canMake={voices.includes("studio")} handheld={handheld} cast={cast} account={account} onChange={setRecorded} />
+            <Recording chapter={chapter} chapters={chapters} canMake={voices.includes("studio")} handheld={handheld} cast={cast} account={email} onChange={setRecorded} />
           )}
           {waiting && (
             <section aria-label="Not recorded yet" className="mb-8 rounded-xl bg-panel p-4 text-sm leading-relaxed">
-              <p className="font-medium">The real voices are not on this phone yet</p>
-              <p className="mt-1 text-soft">You can play the chapter now, but only with this phone&apos;s own voice. For the voices from your computer:</p>
+              <p className="font-medium">{basicNote(device)}</p>
+              <p className="mt-1 text-soft">You can play the chapter now, but only with a basic voice. For the voices from your laptop:</p>
               <ol className="mt-2 list-decimal space-y-1 pl-5 text-soft">
-                <li>On your computer, log in to VoxBook with <span className="text-paper [overflow-wrap:anywhere]">{account ?? "this same account"}</span></li>
+                <li>On your laptop, log in to VoxBook with <span className="text-paper [overflow-wrap:anywhere]">{email ?? "this same account"}</span></li>
                 <li>Open this book there and leave it open until it says Recorded</li>
               </ol>
               <p className="mt-2 text-soft">A different account has its own books, so nothing arrives here from it.</p>
             </section>
           )}
+          {unable && old && !data?.blocked && <p role="status" className="mb-8 rounded-xl bg-panel p-4 text-sm leading-relaxed text-soft">This recording has the voices from before your change. Open the chapter on your laptop to record it again.</p>}
           {!offline && data && !data.blocked && chapter.recorded && <SaveOffline key={chapter.id} from={{ userId, bookId, bookTitle: title, meta: chapter }} audio={data.audio} />}
           {error && (
             <p role="alert" className="mb-6 text-sm text-romantic">
@@ -504,6 +551,8 @@ export function Reader({ bookId, userId, account, title, chapters: initial, star
         score={score[state.index] ?? "neutral"}
         voices={[...(data?.audio ? (["recording"] as const) : []), ...(voices ?? [])]}
         cast={cast}
+        fixed={saved}
+        note={waiting && started && state.provider === "browser" ? basicNote(device) : null}
         onVoices={chooseVoices}
         onCast={chooseCast}
         hasPrevious={position > 0}
