@@ -12,7 +12,7 @@ import { Chapter } from "@/models/Chapter";
 
 interface Props {
   params: Promise<{ "book-id": string }>;
-  searchParams: Promise<{ chapter?: string }>;
+  searchParams: Promise<{ chapter?: string; line?: string; play?: string }>;
 }
 
 async function findBook(props: Props) {
@@ -35,7 +35,9 @@ export default async function ReaderPage(props: Props) {
     .lean();
   if (!rows.length) notFound();
 
-  const wanted = Number((await props.searchParams).chapter);
+  const query = await props.searchParams;
+  const wanted = Number(query.chapter);
+  const line = query.line ? Number(query.line) : NaN;
   const start =
     rows.find((c) => c.chapterNumber === wanted) ??
     rows.find((c) => !c.isCompleted && c.lastPositionSeconds > 0) ??
@@ -57,6 +59,7 @@ export default async function ReaderPage(props: Props) {
       title={book.title}
       chapters={chapters}
       startId={start._id.toString()}
+      startAt={Number.isInteger(line) && line >= 0 && start.chapterNumber === wanted ? { line, play: query.play === "1" } : undefined}
       provider={hasElevenLabs() ? "elevenlabs" : "browser"}
     />
   );

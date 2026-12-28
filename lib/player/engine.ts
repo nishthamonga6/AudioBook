@@ -1,6 +1,7 @@
 import { buildTimeline, locate, type Timeline } from "../timeline";
 import type { ChapterAudio, Segment } from "../types";
 import { lineAt, timeOf } from "./recording";
+import { SILENCE } from "./speaker"; // played on the first tap, so Safari lets later clips start by themselves
 import { pickVoices, textLanguage } from "./voices";
 
 /** "recording" is the chapter as one file, made earlier on a computer. */
@@ -21,9 +22,6 @@ export interface PlayerState {
   provider: Provider;
   notice: string | null;
 }
-
-// A very short silent clip, played on the first tap so Safari lets later clips start by themselves.
-const SILENCE = "data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA==";
 
 /** Plays one chapter, segment by segment, with audio clips (ElevenLabs or the expressive voices) or the device's own voices. */
 export class NarrationEngine {

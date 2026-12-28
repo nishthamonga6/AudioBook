@@ -1,21 +1,25 @@
 "use client";
 import Link from "next/link";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowLeft, Check, List, X } from "lucide-react";
+import { ArrowLeft, Bookmark, Check, List, MessageSquareText, NotebookPen, X } from "lucide-react";
 import { api } from "@/lib/api";
+import { BLANK, type MarkData } from "@/lib/marks";
 import { direct, madeWith, MEN, withScenePauses, type Cast } from "@/lib/player/direction";
 import { spokenText } from "@/lib/player/heat";
 import { NarrationEngine, type PlayerState, type Provider } from "@/lib/player/engine";
 import { maker } from "@/lib/player/maker";
 import { showOnLockScreen } from "@/lib/player/lock-screen";
 import { openRecording, removeSaved, savedData, saveProgress } from "@/lib/player/offline";
+import { speaker } from "@/lib/player/speaker";
 import { studioClip, studioReady, studioSupported, warmStudio } from "@/lib/player/studio";
 import type { ChapterData, ChapterMeta, Score, Segment } from "@/lib/types";
 import { Cover } from "./Cover";
+import { INK, MarkSheet } from "./MarkSheet";
 import { MOOD_COLOR } from "./mood";
 import { Player } from "./Player";
 import { Recording } from "./Recording";
 import { SaveOffline } from "./SaveOffline";
+import { useMarks } from "./useMarks";
 
 interface Props {
   bookId: string;
@@ -23,6 +27,8 @@ interface Props {
   title: string;
   chapters: ChapterMeta[];
   startId: string;
+  /** Open at this sentence, as the Notes page asks for. */
+  startAt?: { line: number; play: boolean };
   provider: Provider;
   /** Reading only what is saved on this device, as the Saved page does. */
   offline?: { onBack: () => void };
@@ -31,8 +37,8 @@ interface Props {
 const EMPTY: PlayerState = { status: "idle", index: 0, fraction: 0, speed: 1, provider: "browser", notice: null };
 const noop = () => () => {};
 
-/** Paragraphs of the chapter. Only re-renders when the spoken segment changes. */
-const Page = memo(function Page({ segments, active, onJump }: { segments: Segment[]; active: number; onJump: (i: number) => void }) {
+/** Paragraphs of the chapter. Only re-renders when the spoken segment or a mark changes. */
+const Page = memo(function Page({ segments, active, picked, marks, onPick }: { segments: Segment[]; active: number; picked: number | null; marks: Map<number, MarkData>; onPick: (i: number) => void }) {
   const paragraphs = useMemo(() => {
     const groups: { key: number; items: { s: Segment; i: number }[] }[] = [];
     segments.forEach((s, i) => {
@@ -53,16 +59,25 @@ const Page = memo(function Page({ segments, active, onJump }: { segments: Segmen
             className="border-l-2 pl-4 transition-[color,border-color] duration-500 sm:-ml-[18px]"
             style={{ borderColor: on ? MOOD_COLOR[segments[active].mood] : "transparent", color: on ? "var(--color-paper)" : active >= 0 ? "#a3a5ad" : "#d5d4d0" }}
           >
-            {items.map(({ s, i }) => (
-              <span
-                key={i}
-                onClick={() => { if (!window.getSelection()?.toString()) onJump(i); }}
-                className="cursor-pointer decoration-1 underline-offset-[6px] hover:underline"
-                style={i === active ? { textDecoration: "underline", textDecorationColor: MOOD_COLOR[s.mood], textDecorationThickness: "2px" } : undefined}
-              >
-                {s.text}{" "}
-              </span>
-            ))}
+            {items.map(({ s, i }) => {
+              const mark = marks.get(i);
+              return (
+                <span
+                  key={i}
+                  data-line={i}
+                  onClick={() => { if (!window.getSelection()?.toString()) onPick(i); }}
+                  className={`cursor-pointer rounded-[3px] box-decoration-clone decoration-1 underline-offset-[6px] hover:underline ${i === picked ? "outline-2 outline-offset-2 outline-butter" : ""}`}
+                  style={{
+                    ...(i === active ? { textDecoration: "underline", textDecorationColor: MOOD_COLOR[s.mood], textDecorationThickness: "2px" } : {}),
+                    ...(mark?.color ? { background: `color-mix(in srgb, ${INK[mark.color]} 30%, transparent)`, color: "var(--color-paper)" } : {}),
+                  }}
+                >
+                  {mark?.bookmarked && <Bookmark size={15} fill="currentColor" aria-label="Bookmarked" className="mr-1 inline -translate-y-0.5 text-butter" />}
+                  {s.text}
+                  {mark?.note && <MessageSquareText size={15} aria-label="Has a note" className="ml-1 inline -translate-y-0.5 text-butter" />}{" "}
+                </span>
+              );
+            })}
           </p>
         );
       })}
@@ -70,7 +85,7 @@ const Page = memo(function Page({ segments, active, onJump }: { segments: Segmen
   );
 });
 
-export function Reader({ bookId, userId, title, chapters: initial, startId, provider, offline }: Props) {
+export function Reader({ bookId, userId, title, chapters: initial, startId, startAt, provider, offline }: Props) {
   const saved = Boolean(offline);
   const cover = useRef<HTMLDivElement>(null);
   const [chapters, setChapters] = useState(initial);
@@ -85,7 +100,9 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
   const [engine, setEngine] = useState<NarrationEngine | null>(null);
   const [drawer, setDrawer] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
-  const autoplay = useRef(false);
+  const autoplay = useRef(startAt?.play ?? false);
+  const target = useRef(startAt ? { id: startId, line: startAt.line } : null);
+  const [picked, setPicked] = useState<number | null>(null);
   const [skipped, setSkipped] = useState<string[]>([]); // chapters passed over because they are not narrated
   const lastAt = useRef(-1);
   const prefs = useRef({ speed: 1, provider });
@@ -98,6 +115,9 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
   const live = useRef(false); // on a computer: "Expressive" was picked by hand, so do not play recordings
   const [basic, setBasic] = useState(false); // on a phone: the listener accepts the device's own voice
   const useTape = useRef(false); // phones and tablets play recordings where there are any
+
+  const notes = useMarks(bookId, saved);
+  const marked = useMemo(() => new Map((notes.marks ?? []).filter((m) => m.chapterId === currentId).map((m) => [m.line, m])), [notes.marks, currentId]);
 
   const position = chapters.findIndex((c) => c.id === currentId);
   const chapter = chapters[position];
@@ -180,6 +200,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
   useEffect(() => {
     let live = true;
     setData(null);
+    setPicked(null);
     setError("");
     window.scrollTo({ top: 0 });
     const number = initial.find((c) => c.id === currentId)?.chapterNumber;
@@ -208,7 +229,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
       if (!live) return;
       if (!first) throw new Error("This chapter is no longer saved on this device.");
       if (first.blocked) void removeSaved((c) => c.id === first.id).catch(() => {});
-      if (first.blocked && autoplay.current && forward && passOver()) return;
+      if (first.blocked && autoplay.current && !target.current && forward && passOver()) return;
       show(first);
       setData(first);
       if (saved) return;
@@ -260,7 +281,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
   // One engine per chapter, plus saving the position while it plays.
   useEffect(() => {
     if (!voices || !data || data.blocked || !data.segments.length || waiting) return;
-    audio.current ??= new Audio();
+    audio.current ??= speaker();
     const e = new NarrationEngine(
       latest.current.lines,
       {
@@ -301,7 +322,10 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
     };
     setEngine(e);
     engineRef.current = e;
-    if (autoplay.current) e.play();
+    const line = target.current?.id === data.id && target.current.line < latest.current.lines.length ? target.current.line : null;
+    target.current = null;
+    if (line !== null) e.jumpTo(line, autoplay.current);
+    else if (autoplay.current) e.play();
     else if (studioReady() || e.state.provider === "recording") e.prepare();
     else if (prefs.current.provider === "studio") void warmStudio(true).then(() => engineRef.current === e && e.prepare());
     autoplay.current = false;
@@ -329,6 +353,13 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
       window.removeEventListener("touchmove", touch);
     };
   }, []);
+  // On a phone without a recording there is nothing to play yet, but the sentence can still be shown.
+  useEffect(() => {
+    if (!waiting || target.current?.id !== currentId) return;
+    const { line } = target.current;
+    document.querySelector(`[data-line="${line}"]`)?.scrollIntoView({ block: "center" });
+    setPicked(line);
+  }, [waiting, currentId]);
   const paragraph = started ? lines[state.index]?.paragraph : undefined;
   useEffect(() => {
     if (paragraph === undefined || Date.now() - scrolledAt.current < 5000) return;
@@ -353,6 +384,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
   const go = (step: number) => (chapters[position + step] ? () => open(chapters[position + step].id, true) : null);
   turn.current.previous = go(-1);
   turn.current.next = go(1);
+  const closeSheet = useCallback(() => setPicked(null), []);
   const jump = useCallback((i: number) => engine?.jumpTo(i, true), [engine]);
   const segment = data && !data.blocked ? lines[state.index] : undefined;
   const tone = MOOD_COLOR[segment?.mood ?? "neutral"];
@@ -406,6 +438,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
           ) : (
             <Link href="/library" className="group inline-flex min-h-11 items-center gap-2 text-soft hover:text-paper"><ArrowLeft size={15} /><span className="ul">Library</span></Link>
           )}
+          {!offline && <Link href={`/library/${bookId}/notes`} className="group inline-flex min-h-11 items-center gap-2 text-soft hover:text-paper"><NotebookPen size={15} /><span className="ul">Notes{notes.marks?.length ? ` ${notes.marks.length}` : ""}</span></Link>}
           <button onClick={() => setDrawer(true)} className="group inline-flex min-h-11 items-center gap-2 text-soft hover:text-paper lg:hidden"><List size={16} /><span className="ul">Chapters</span></button>
         </div>
         <article className="mx-auto max-w-[40rem] pt-7 sm:pt-11">
@@ -430,6 +463,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
             </p>
           )}
           {skipped.length > 0 && <p role="status" className="mb-6 text-sm text-soft">Skipped, because VoxBook does not narrate {skipped.length > 1 ? "them" : "it"}: {skipped.join(", ")}</p>}
+          {notes.error && <p role="alert" className="mb-6 text-sm text-romantic">{notes.error} {!notes.marks && <button onClick={notes.reload} className="ul tap ml-2 text-paper">Try again</button>}</p>}
           {data?.notice && <p role="status" className="mb-6 text-sm text-soft">{data.notice}</p>}
           {data?.blocked && data.source === "rules" ? (
             <p role="status" className="mb-8 rounded-xl bg-panel p-5 text-sm leading-relaxed">
@@ -441,7 +475,7 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
               {chapters[position + 1] && <button onClick={() => open(chapters[position + 1].id, false)} className="cta mt-4">Go to the next chapter</button>}
             </div>
           ) : data ? (
-            <div className="animate-rise"><Page segments={lines} active={started ? state.index : -1} onJump={jump} /></div>
+            <div className="animate-rise"><Page segments={lines} active={started ? state.index : -1} picked={picked} marks={marked} onPick={offline ? jump : setPicked} /></div>
           ) : (
             !error && (
               <div role="status" aria-label="Casting the voices" className="space-y-6">
@@ -453,6 +487,17 @@ export function Reader({ bookId, userId, title, chapters: initial, startId, prov
         </article>
       </main>
 
+      {picked !== null && lines[picked] && data && !data.blocked && (
+        <MarkSheet
+          key={`${currentId}:${picked}`}
+          line={picked}
+          quote={lines[picked].text}
+          state={marked.get(picked) ?? BLANK}
+          onPlay={engine ? () => jump(picked) : undefined}
+          onChange={({ bookmarked, color, note }) => notes.save({ chapterId: currentId, chapterNumber: chapter.chapterNumber, chapterTitle: chapter.title, line: picked, quote: lines[picked].text, bookmarked, color, note })}
+          onClose={closeSheet}
+        />
+      )}
       <Player
         engine={engine}
         state={state}
