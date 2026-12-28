@@ -64,6 +64,10 @@ Lock screen controls work for recorded and expressive voices, not for the Basic 
 
 Tapping a word opens its meaning above the bookmark tools. `/api/dictionary` asks dictionaryapi.dev, then Wiktionary; both are free, need no key and get only the single word. Answers are kept in `Definition` and shared. Saved words are in `Word` and on the My words page (`/words`). "Hear it" uses the device's American voice.
 
+## Series
+
+`lib/series.ts` reads "Book 2 of ..." out of a title and knows the series on Discover; the shelf button on each book changes it (`Book.series`). Books of one series stand together in the library, and the last chapter offers the next part.
+
 ## Bookmarks and notes
 
 Tapping a sentence opens a sheet to play from there, bookmark it, highlight it or write a note (`components/MarkSheet.tsx`). Each book has a Notes page with Markdown export. Marks are stored per sentence number (`models/Mark.ts`), which depends only on the chapter's text and `lib/analysis/units.ts`: changing how text is cut there would move existing notes.

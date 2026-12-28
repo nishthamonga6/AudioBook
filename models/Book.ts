@@ -20,6 +20,8 @@ const bookSchema = new Schema({
   },
   /** Each character has a voice of their own. Off for books from before that was possible, until somebody asks for it. */
   fullCast: { type: Boolean },
+  /** Set by the reader (lib/series.ts). Without it, the title decides. An empty name means: not in a series. */
+  series: { type: new Schema({ name: String, number: Number }, { _id: false }), default: undefined },
   author: { type: String, trim: true },
   /** Which book of lib/discover.ts this is. */
   freeId: { type: String },

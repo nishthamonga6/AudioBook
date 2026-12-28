@@ -5,6 +5,7 @@ import { Reader } from "@/components/Reader";
 import { requireSession } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { choicesOf } from "@/lib/full-cast";
+import { nextPart, seriesOf } from "@/lib/series";
 import { minutesFor } from "@/lib/timeline";
 import { hasElevenLabs } from "@/lib/tts/elevenlabs";
 import type { ChapterMeta } from "@/lib/types";
@@ -38,6 +39,10 @@ export default async function ReaderPage(props: Props) {
   if (!rows.length) notFound();
   const user = await User.findById(book.userId).select("email voice").lean();
 
+  const series = seriesOf(book);
+  const shelf = series ? await Book.find({ userId: book.userId }).select("title series freeId").lean() : [];
+  const next = nextPart({ id: book._id.toString(), title: book.title, series }, shelf.map((b) => ({ id: b._id.toString(), title: b.title, freeId: b.freeId, series: seriesOf(b) })));
+
   const query = await props.searchParams;
   const wanted = Number(query.chapter);
   const line = query.line ? Number(query.line) : NaN;
@@ -68,6 +73,7 @@ export default async function ReaderPage(props: Props) {
       startAt={Number.isInteger(line) && line >= 0 && start.chapterNumber === wanted ? { line, play: query.play === "1" } : undefined}
       play={query.play === "1"}
       elevenlabs={hasElevenLabs()}
+      next={next}
       choices={choicesOf(book, user?.voice)}
     />
   );

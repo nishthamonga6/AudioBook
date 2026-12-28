@@ -2,6 +2,7 @@ import "server-only";
 import { Types } from "mongoose";
 import { Book } from "@/models/Book";
 import { connectDb } from "./db";
+import { seriesOf } from "./series";
 import { roughSeconds } from "./timeline";
 import type { ShelfBook } from "./types";
 
@@ -68,6 +69,7 @@ export async function loadShelf(userId: string): Promise<{ books: ShelfBook[]; n
       progress: finished ? 1 : heard / words,
       status: finished ? "finished" : heard > 0 ? "listening" : "new",
       createdAt: b.createdAt.toISOString(),
+      series: seriesOf(b),
     };
   });
 

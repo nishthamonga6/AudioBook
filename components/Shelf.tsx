@@ -2,16 +2,18 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Play, Plus, Search, Trash2 } from "lucide-react";
+import { LibraryBig, Play, Plus, Search, Trash2 } from "lucide-react";
 import { KIND } from "@/lib/discover";
 import { api } from "@/lib/api";
 import { removeSaved } from "@/lib/player/offline";
 import { warmIfUseful } from "@/lib/player/studio";
+import { groupSeries, type Series } from "@/lib/series";
 import type { UpNext } from "@/lib/shelf";
 import { MOODS, type BookStatus, type Mood, type ShelfBook } from "@/lib/types";
 import { Cover } from "./Cover";
 import { InstallHint } from "./InstallHint";
 import { label, MOOD_COLOR } from "./mood";
+import { SeriesDialog } from "./SeriesDialog";
 
 const STATUSES: ["all" | BookStatus, string][] = [["all", "All"], ["new", "Not started"], ["listening", "Listening"], ["finished", "Finished"]];
 
@@ -21,6 +23,32 @@ function Bar({ value, tone = "var(--color-paper)" }: { value: number; tone?: str
     <div role="progressbar" aria-label="Listened" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="h-[3px] overflow-hidden rounded-full bg-line">
       <div className="h-full rounded-full" style={{ width: `${value > 0 ? Math.max(2, percent) : 0}%`, background: tone }} />
     </div>
+  );
+}
+
+function BookCard({ book: b, i, numbered, onDelete, onSeries }: { book: ShelfBook; i: number; numbered?: boolean; onDelete: (b: ShelfBook) => void; onSeries: (b: ShelfBook) => void }) {
+  return (
+    <li className="group relative animate-rise" style={{ animationDelay: `${Math.min(i, 10) * 45}ms` }}>
+      <Link href={`/library/${b.id}`} className="block">
+        <Cover title={b.title} className="shadow-lg shadow-black/40 transition-transform duration-300 ease-out group-hover:-translate-y-1.5 group-hover:-rotate-1" />
+        <h3 className="mt-3.5 line-clamp-2 text-sm font-medium leading-snug"><span className="ul">{b.title}</span></h3>
+        <p className="mb-2.5 mt-1 text-xs text-soft">
+          {numbered && `Book ${b.series!.number} · `}{b.status === "finished" ? "Finished" : b.totalChapters === 1 ? "1 chapter" : `${b.completedChapters} of ${b.totalChapters} chapters`} · {KIND[b.fileType]}
+        </p>
+        <Bar value={b.progress} tone={MOOD_COLOR[b.moodTags[0] ?? "neutral"]} />
+      </Link>
+      <div className="mt-2.5 flex items-center">
+        <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-soft">
+          {b.moodTags.map((m) => (
+            <span key={m} className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full" style={{ background: MOOD_COLOR[m] }} />{label(m)}</span>
+          ))}
+        </p>
+        <button aria-label={`Series of ${b.title}`} onClick={() => onSeries(b)} className="-my-3 ml-auto grid size-11 shrink-0 place-items-center text-soft transition-colors hover:text-paper"><LibraryBig size={15} /></button>
+        <button aria-label={`Delete ${b.title}`} onClick={() => onDelete(b)} className="-my-3 -mr-3 grid size-11 shrink-0 place-items-center text-soft transition-colors hover:text-romantic">
+          <Trash2 size={15} />
+        </button>
+      </div>
+    </li>
   );
 }
 
@@ -38,13 +66,18 @@ export function Shelf({ userId, books, next }: { userId: string; books: ShelfBoo
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const mine = books.filter((b) => !removed.includes(b.id));
+  const [editing, setEditing] = useState<ShelfBook | null>(null);
+  const [changed, setChanged] = useState<Record<string, Series | null>>({}); // shown at once, before the page is fresh
+  const askDelete = (b: ShelfBook) => { setDoomed(b); setError(""); dialog.current?.showModal(); };
+
+  const mine = books.filter((b) => !removed.includes(b.id)).map((b) => (b.id in changed ? { ...b, series: changed[b.id] } : b));
   const shown = mine.filter(
     (b) =>
       b.title.toLowerCase().includes(query.trim().toLowerCase()) &&
       (status === "all" || b.status === status) &&
       (!mood || b.moodTags.includes(mood)),
   );
+  const { groups, loose } = groupSeries(shown);
   const moods = MOODS.filter((m) => mine.some((b) => b.moodTags.includes(m)));
   const feature = next && mine.find((b) => b.id === next.bookId);
 
@@ -126,30 +159,20 @@ export function Shelf({ userId, books, next }: { userId: string; books: ShelfBoo
       </div>
 
       {shown.length ? (
-        <ul className="mt-8 grid grid-cols-2 gap-x-5 gap-y-9 sm:grid-cols-3 lg:grid-cols-5 lg:gap-x-7">
-          {shown.map((b, i) => (
-            <li key={b.id} className="group relative animate-rise" style={{ animationDelay: `${Math.min(i, 10) * 45}ms` }}>
-              <Link href={`/library/${b.id}`} className="block">
-                <Cover title={b.title} className="shadow-lg shadow-black/40 transition-transform duration-300 ease-out group-hover:-translate-y-1.5 group-hover:-rotate-1" />
-                <h3 className="mt-3.5 line-clamp-2 text-sm font-medium leading-snug"><span className="ul">{b.title}</span></h3>
-                <p className="mb-2.5 mt-1 text-xs text-soft">
-                  {b.status === "finished" ? "Finished" : b.totalChapters === 1 ? "1 chapter" : `${b.completedChapters} of ${b.totalChapters} chapters`} · {KIND[b.fileType]}
-                </p>
-                <Bar value={b.progress} tone={MOOD_COLOR[b.moodTags[0] ?? "neutral"]} />
-              </Link>
-              <div className="mt-2.5 flex items-center justify-between gap-2">
-                <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-soft">
-                  {b.moodTags.map((m) => (
-                    <span key={m} className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full" style={{ background: MOOD_COLOR[m] }} />{label(m)}</span>
-                  ))}
-                </p>
-                <button aria-label={`Delete ${b.title}`} onClick={() => { setDoomed(b); setError(""); dialog.current?.showModal(); }} className="-my-3 -mr-3 grid size-11 shrink-0 place-items-center text-soft transition-colors hover:text-romantic">
-                  <Trash2 size={15} />
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
+        <>
+        {groups.map((g) => (
+          <section key={g.name} aria-label={`Series: ${g.name}`} className="mt-8 border-b border-line pb-8">
+            <h2 className="font-display text-lg font-semibold">{g.name}</h2>
+            <p className="mt-0.5 text-xs text-soft">Series, {g.books.filter((b) => b.status === "finished").length} of {g.books.length} finished</p>
+            <ol className="mt-4 grid grid-cols-2 gap-x-5 gap-y-9 sm:grid-cols-3 lg:grid-cols-5 lg:gap-x-7">
+              {g.books.map((b, i) => <BookCard key={b.id} book={b} i={i} numbered onDelete={askDelete} onSeries={setEditing} />)}
+            </ol>
+          </section>
+        ))}
+        {loose.length > 0 && <ul className="mt-8 grid grid-cols-2 gap-x-5 gap-y-9 sm:grid-cols-3 lg:grid-cols-5 lg:gap-x-7">
+          {loose.map((b, i) => <BookCard key={b.id} book={b} i={i} onDelete={askDelete} onSeries={setEditing} />)}
+        </ul>}
+        </>
       ) : (
         <div className="py-20 text-center text-soft">
           <p>No book matches that.</p>
@@ -159,6 +182,15 @@ export function Shelf({ userId, books, next }: { userId: string; books: ShelfBoo
 
       <p className="mt-14 border-t border-line pt-6 text-sm"><Link href="/account" className="ul tap text-soft hover:text-paper">Account settings</Link></p>
 
+      {editing && (
+        <SeriesDialog
+          key={editing.id}
+          book={editing}
+          names={[...new Set(mine.flatMap((b) => (b.series ? [b.series.name] : [])))]}
+          onSaved={(series) => { setChanged((c) => ({ ...c, [editing.id]: series })); router.refresh(); }}
+          onClose={() => setEditing(null)}
+        />
+      )}
       <dialog ref={dialog} aria-labelledby="delete-title" className="w-[min(24rem,calc(100vw-2.5rem))] rounded-2xl bg-raised p-6 text-paper backdrop:bg-black/65">
         <h2 id="delete-title" className="font-display text-lg font-semibold">Delete “{doomed?.title}”?</h2>
         <p className="mt-2 text-sm text-soft">The book and your place in it are removed for good. The file on your device stays.</p>

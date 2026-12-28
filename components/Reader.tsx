@@ -16,10 +16,12 @@ import { openRecording, removeSaved, savedData, saveProgress } from "@/lib/playe
 import { speaker } from "@/lib/player/speaker";
 import { studioClip, studioReady, studioSupported, warmStudio } from "@/lib/player/studio";
 import { wordAt } from "@/lib/words";
+import type { NextPart } from "@/lib/series";
 import type { ChapterData, ChapterMeta, Score, Segment } from "@/lib/types";
 import { Cover } from "./Cover";
 import { INK, MarkSheet } from "./MarkSheet";
 import { MOOD_COLOR } from "./mood";
+import { NextBook } from "./NextBook";
 import { Player } from "./Player";
 import { isCurrent, Recording } from "./Recording";
 import { MatureQuestion } from "./Mature";
@@ -38,6 +40,8 @@ interface Props {
   elevenlabs?: boolean;
   /** Start reading as soon as the chapter is here. */
   play?: boolean;
+  /** The next part of its series. */
+  next?: NextPart | null;
   /** The voices of this book, from the account. */
   choices?: Choices;
   /** Reading only what is saved on this device, as the Saved page does. */
@@ -104,7 +108,7 @@ const Page = memo(function Page({ segments, active, tone, picked, marks, onPick 
   );
 });
 
-export function Reader({ bookId, userId, email, title, chapters: initial, startId, startAt, elevenlabs = false, play = false, choices, offline }: Props) {
+export function Reader({ bookId, userId, email, title, chapters: initial, startId, startAt, elevenlabs = false, play = false, next = null, choices, offline }: Props) {
   const saved = Boolean(offline);
   const cover = useRef<HTMLDivElement>(null);
   const [chapters, setChapters] = useState(initial);
@@ -554,6 +558,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
               </div>
             )
           )}
+          {next && position === chapters.length - 1 && data && <NextBook next={next} ended={state.status === "ended"} />}
         </article>
       </main>
 

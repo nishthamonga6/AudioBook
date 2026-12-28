@@ -33,3 +33,22 @@ test("words: looked up, saved with their sentence, private", { skip }, async () 
   assert.deepEqual([left.word, left.from], ["waistcoat", undefined], "the word stays, the sentence goes with the book");
   assert.equal((await me("/api/words", "DELETE", { id: left.id })).status, 200);
 });
+
+test("series: grouped, changed only by the owner, and the next part is offered at the end", { skip }, async () => {
+  const [me, other] = [await person(), await person()];
+  const one = await uploadBook(me, "Night Trains, Book 1", [["One", "The wind blows."]]);
+  const two = await uploadBook(me, "Something else", [["One", "The wind blows."]]);
+  try {
+    const at = `/api/books/${two.id}`;
+    assert.equal((await other(at, "PATCH", { series: { name: "Night Trains", number: 2 } })).status, 404);
+    assert.equal((await me(at, "PATCH", { series: { name: "", number: 2 } })).status, 400);
+    assert.equal((await me(at, "PATCH", { series: { name: "x", number: "2" } })).status, 400);
+    assert.deepEqual((await me(at, "PATCH", { series: { name: " Night  Trains ", number: 2 } })).body.series, { name: "Night Trains", number: 2 });
+    assert.match((await me("/library")).text, /aria-label="Series: Night Trains"/);
+    assert.match((await me(`/library/${one.id}`)).text, /\\"next\\":\{\\"title\\":\\"Something else/);
+    assert.equal((await me(at, "PATCH", { series: null })).body.series, null);
+    assert.doesNotMatch((await me("/library")).text, /aria-label="Series:/);
+  } finally {
+    for (const { id } of [one, two]) await me(`/api/books/${id}`, "DELETE");
+  }
+});

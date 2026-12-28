@@ -1,3 +1,5 @@
+import type { Series } from "./series";
+
 export const POVS = ["male", "female", "narrator"] as const;
 export const MOODS = ["neutral", "romantic", "dramatic", "sensual", "suspense"] as const;
 export type Pov = (typeof POVS)[number];
@@ -42,6 +44,7 @@ export interface ShelfBook {
   progress: number;
   status: BookStatus;
   createdAt: string;
+  series: Series | null;
 }
 
 /** A chapter's recording, made on a computer and played the same everywhere. */
