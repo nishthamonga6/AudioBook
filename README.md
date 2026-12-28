@@ -38,13 +38,15 @@ Only share https://voxbook-rho.vercel.app. Vercel also gives every update its ow
 
 ## Voices and feeling
 
+The kind of voices, the male voice and each book's cast are stored in the account (`User.voice`, `Book.cast`, `/api/voices`), so every device uses the same ones; `localStorage` only holds a copy for offline use. Voices have fixed IDs (`lib/player/cast.ts`). A recording remembers its cast, and is outdated when the book's cast changes.
+
 The player's Voices menu has up to three choices: **Expressive** (free, needs a computer with WebGPU, such as a recent Chrome or Edge; a 325 MB download the first time), **ElevenLabs** (with a key) and **Basic** (the device's own voice). Expressive lines are directed one by one: the mood and words like "she whispered" change the delivery, loudness and speed. Under Ambience, **Match the scene** plays quiet music for the current mood.
 
 The Kokoro library is copied from `node_modules/kokoro-js/dist/kokoro.web.js` to `public/vendor`. If `public/models/kokoro.onnx` exists (it is on this computer, but not in git because of its size), the voices need no download at all. Otherwise the browser fetches the model from Hugging Face once, and the basic voice reads until it is there.
 
 ## The same sound on every device
 
-Phones cannot run the expressive voices reliably. On a computer, **Record for all devices** (above each chapter) makes the chapter once and stores it as an MP3 with the chapter (`lib/player/maker.ts`, `lib/player/recording.ts`, `models/AudioPiece.ts`). Phones and tablets play that file. It is about 0.36 MB a minute, and each account can keep 350 MB. The MP3 encoder is lamejs (LGPL-3.0).
+Phones cannot run the expressive voices reliably. On a computer, **Record for all devices** (above each chapter) makes the chapter once and stores it as an MP3 with the chapter (`lib/player/maker.ts`, `lib/player/recording.ts`, `models/AudioPiece.ts`). Every device plays that file first. Without one, a computer makes the voices live and other devices use Basic, with a message (`lib/player/choose.ts`). It is a 32 kbps mono MP3, about 0.24 MB a minute. Each account can keep 350 MB, and recording stops for everybody when the whole database reaches 450 of its 512 MB (`lib/upload-limit.ts`). The Saved page shows what is used and deletes it. The MP3 encoder is lamejs (LGPL-3.0).
 
 A computer records the open chapter and the next few by itself once its voices are loaded; **Stop** turns that off. Recordings belong to one account, so the phone must be logged in with the same one. Without a recording a phone can play with its own voice, and says how to get the real ones. Pages left open reload themselves when a new version is online (`lib/fresh.ts`). Raise `ACTING` in `lib/player/direction.ts` when the acting changes, and old recordings are made again.
 
@@ -64,7 +66,7 @@ Tapping a sentence opens a sheet to play from there, bookmark it, highlight it o
 | --- | --- |
 | `npm run dev` | Development server |
 | `npm run build` and `npm start` | Production build and server |
-| `npm test` | Tests for file parsing and scene detection |
+| `npm test` | Tests for file parsing, scene detection and voices. With `VOXBOOK_URL=http://localhost:3000` in front it also tests account voices and synced audio on that running copy (it makes test accounts, so use a local one) |
 | `npm run typecheck` | TypeScript check |
 | `npm run icons` | Redraws the app icons and start-up pictures |
 | `npm run ambient` | Rebuilds the ambient sounds and mood music |
