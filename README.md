@@ -101,6 +101,6 @@ tests/
 ## Good to know
 
 - The AI only labels numbered pieces of text (speaker, mood, rate, pause). It never rewrites the book.
-- A chapter that mixes sexual content with someone under 18 is not narrated. The check is cautious and can sometimes stop a harmless chapter. Playback carries on with the next chapter. Signing up asks for 18+, which is separate and does not change this check.
+- A chapter that mixes sexual content with someone under 18 is not narrated. The check is cautious and can sometimes stop a harmless chapter. Playback carries on with the next chapter. The account setting "I am 18 or older, allow mature books" (`User.mature`, `/account`) is separate and does not change this check: it is off at first and asked once, at the first mature chapter. If the AI refuses to label a chapter for any other reason, the word rules cast it and it plays.
 - `xlsx` is installed from the SheetJS site, because the copy on npm is old and has known security problems.
 - Scanned PDFs contain pictures, not text, so they cannot be read.
