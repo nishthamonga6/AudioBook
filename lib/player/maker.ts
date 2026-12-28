@@ -4,7 +4,7 @@ import { buildTimeline } from "../timeline";
 import { AUDIO_KBPS, FULL } from "../upload-limit";
 import { direct, madeWith, withScenePauses, type Cast } from "./direction";
 import { spokenText } from "./heat";
-import { recorder, storeRecording } from "./recording";
+import { checkAudible, recorder, storeRecording } from "./recording";
 import { studioClip } from "./studio";
 
 /** One chapter, with the voices of its own book. */
@@ -106,7 +106,9 @@ async function make(job: Job) {
     set({ progress: ((i + 1) / lines.length) * 0.98 });
   }
   if (!wanted()) return;
-  await storeRecording(id, tape.finish(), tagOf(job));
+  const finished = tape.finish();
+  await checkAudible(finished.blob);
+  await storeRecording(id, finished, tagOf(job));
   set({ done: [...state.done, { id, made: tagOf(job) }] });
 }
 

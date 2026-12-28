@@ -5,6 +5,8 @@ import { perform, scoreScenes } from "./analysis/scenes";
 import { guessTeller } from "./analysis/teller";
 import type { AnalysisSource, ChapterAudio, ChapterData, Feel, Power, Segment, Teller } from "./types";
 
+import { isSilent } from "./upload-limit";
+
 interface Source {
   _id: { toString(): string };
   rawText: string;
@@ -46,7 +48,7 @@ export function toChapterData(c: Source, book: Cast): ChapterData {
     score: scoreScenes(plain),
     blocked: c.narrationBlocked,
     // Lines are numbered, so a recording only fits while the text is cut the same way.
-    audio: !c.narrationBlocked && c.audio?.make && c.audio.cues?.length === plain.length ? (c.audio as ChapterAudio) : null,
+    audio: !c.narrationBlocked && c.audio?.make && !isSilent(c.audio) && c.audio.cues?.length === plain.length ? (c.audio as ChapterAudio) : null,
     source: c.analysisSource ?? null,
     version: String(c.analyzedAt?.getTime() ?? 0),
   };

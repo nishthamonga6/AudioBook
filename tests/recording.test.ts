@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { lineAt, recorder, timeOf } from "../lib/player/recording";
+import { AUDIO_KBPS, isSilent } from "../lib/upload-limit";
 import type { Segment } from "../lib/types";
 
 const line = (pauseAfterMs: number): Segment => ({ text: "A line.", pov: "male", mood: "neutral", rate: 1, pauseAfterMs, paragraph: 0 });
@@ -21,7 +22,13 @@ test("a recording is one small MP3 that knows where every line starts", async ()
   const bytes = new Uint8Array(await blob.arrayBuffer());
   assert.ok(bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0, "starts with an MP3 frame");
   assert.equal(bytes[3] >> 6, 3, "mono");
-  assert.ok(Math.abs(blob.size - 8 * 4000) < 2500, `32 kbps, got ${blob.size}`);
+  // Any other sample rate than the voice's own goes through a part of the encoder that writes silence.
+  assert.equal((bytes[1] >> 3) & 3, 2, "MPEG 2");
+  assert.equal((bytes[2] >> 2) & 3, 1, "24000 Hz, like the voice");
+  assert.ok(Math.abs(blob.size - 8 * AUDIO_KBPS * 125) < 2500, `${AUDIO_KBPS} kbps, got ${blob.size}`);
+  // Sound fills the frames; silence leaves them nearly all zero.
+  assert.ok(bytes.filter((b) => b !== 0).length > bytes.length * 0.6, "there is sound in it");
+  assert.ok(!isSilent({ size: blob.size, seconds }));
 });
 
 test("time and line translate both ways, pauses included", () => {
@@ -35,4 +42,10 @@ test("time and line translate both ways, pauses included", () => {
     const back = lineAt(audio, s, timeOf(audio, s, i, f));
     assert.ok(back.index === i && Math.abs(back.fraction - f) < 1e-9);
   }
+});
+
+test("the silent recordings of 28 December are not used, others are", () => {
+  assert.ok(isSilent({ size: 604682, seconds: 151.0965 })); // a real one
+  assert.ok(!isSilent({ size: 151 * 5000, seconds: 151 }) && !isSilent({ size: 151 * 6000, seconds: 151 }));
+  assert.ok(!isSilent(null));
 });

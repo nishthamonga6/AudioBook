@@ -8,6 +8,7 @@ import { connectDb } from "@/lib/db";
 import { choicesOf } from "@/lib/full-cast";
 import { nextPart, seriesOf } from "@/lib/series";
 import { mayShare } from "@/lib/together";
+import { isSilent } from "@/lib/upload-limit";
 import { minutesFor } from "@/lib/timeline";
 import { hasElevenLabs } from "@/lib/tts/elevenlabs";
 import type { ChapterMeta } from "@/lib/types";
@@ -35,7 +36,7 @@ export default async function ReaderPage(props: Props) {
   const book = await findBook(props);
   if (!book) notFound();
   const rows = await Chapter.find({ bookId: book._id })
-    .select("chapterNumber title isCompleted wordCount lastPositionSeconds audio.make audio.made audioOff speakers")
+    .select("chapterNumber title isCompleted wordCount lastPositionSeconds audio.make audio.made audio.size audio.seconds audioOff speakers")
     .sort({ chapterNumber: 1 })
     .lean();
   if (!rows.length) notFound();
@@ -58,7 +59,7 @@ export default async function ReaderPage(props: Props) {
     chapterNumber: c.chapterNumber,
     title: c.title,
     isCompleted: c.isCompleted,
-    recorded: Boolean(c.audio?.make),
+    recorded: Boolean(c.audio?.make) && !isSilent(c.audio),
     made: c.audio?.made ?? undefined,
     audioOff: c.audioOff ?? undefined,
     speakers: c.speakers ?? undefined,

@@ -5,7 +5,7 @@ import { peopleOf } from "@/lib/full-cast";
 import { fullCast, madeWith } from "@/lib/player/cast";
 import { audioRoom, deleteAudio } from "@/lib/synced-audio";
 import type { SyncedAudio } from "@/lib/types";
-import { MAX_RECORDINGS_MB } from "@/lib/upload-limit";
+import { isSilent, MAX_RECORDINGS_MB } from "@/lib/upload-limit";
 import { Book } from "@/models/Book";
 import { Chapter } from "@/models/Chapter";
 import { User } from "@/models/User";
@@ -24,7 +24,7 @@ export function GET(req: Request) {
       Book.find({ userId }).select("title cast fullCast characters").sort({ createdAt: -1 }).lean(),
     ]);
     const chapters = await Chapter.find({ bookId: { $in: books.map((b) => b._id) }, "audio.make": { $exists: true } })
-      .select("bookId chapterNumber title audio.size audio.made speakers")
+      .select("bookId chapterNumber title audio.size audio.seconds audio.made speakers")
       .sort({ chapterNumber: 1 })
       .lean();
     const out: SyncedAudio = {
@@ -37,7 +37,7 @@ export function GET(req: Request) {
           return {
             id: b._id.toString(),
             title: b.title,
-            chapters: own.map((c) => ({ id: c._id.toString(), chapterNumber: c.chapterNumber, title: c.title, bytes: c.audio?.size ?? 0, outdated: c.audio?.made !== madeWith(cast, c.speakers ?? []) })),
+            chapters: own.map((c) => ({ id: c._id.toString(), chapterNumber: c.chapterNumber, title: c.title, bytes: c.audio?.size ?? 0, outdated: isSilent(c.audio) || c.audio?.made !== madeWith(cast, c.speakers ?? []) })),
           };
         })
         .filter((b) => b.chapters.length),

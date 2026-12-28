@@ -27,6 +27,13 @@ export async function recorder() {
   };
 }
 
+/** Listens to the beginning of a finished recording. A silent one must never replace a voice. */
+export async function checkAudible(blob: Blob) {
+  const start = await blob.slice(0, 100_000).arrayBuffer();
+  const sound = (await new OfflineAudioContext(1, RATE, RATE).decodeAudioData(start)).getChannelData(0);
+  if (!sound.some((x) => Math.abs(x) > 0.02)) throw new Error("The recording came out silent, so it was not kept.");
+}
+
 /** The line being heard at a moment of the recording, and how far into it. */
 export function lineAt({ cues, seconds }: Pick<ChapterAudio, "cues" | "seconds">, segments: Segment[], time: number) {
   const index = Math.max(0, cues.findLastIndex((c) => c <= time));
