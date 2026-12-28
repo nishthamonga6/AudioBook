@@ -61,6 +61,12 @@ export function heat(segments: Segment[]): Heat[] {
 
 /** What the voice is given to say. Close to the peak it catches its breath at the commas, spoken lines sooner. No word changes. */
 export function spokenText(segments: Segment[], index: number) {
-  const { text } = segments[index];
+  const { text, feel, power = 1, mood } = segments[index];
+  const said = speech(segments)[index];
+  if (said && mood !== "sensual" && power >= 2) {
+    // Fear and grief stumble, anger and joy burst out. The voice hears that in the signs between the words.
+    if (feel === "fear" || feel === "sad") return text.replace(/,(?= )/g, "…");
+    if ((feel === "anger" || feel === "joy" || feel === "urgent") && (power === 3 || /!/.test(text))) return text.replace(/(?<!\.)[.,](["”»]?)$/, "!$1");
+  }
   return heat(segments)[index].level >= (speech(segments)[index] ? 0.45 : 0.75) ? text.replace(/,(?= )/g, "…") : text;
 }

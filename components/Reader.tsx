@@ -598,6 +598,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
                 <li>On your laptop, log in to VoxBook with <span className="text-paper [overflow-wrap:anywhere]">{email ?? "this same account"}</span></li>
                 <li>Open this book there and leave it open until it says Recorded</li>
               </ol>
+              {device !== "computer" && <p className="mt-2 text-soft">Can’t hear anybody? Turn off silent mode on the side of your {device} and turn the sound up.</p>}
               <p className="mt-2 text-soft">A different account has its own books, so nothing arrives here from it.</p>
             </section>
           )}
@@ -668,6 +669,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
         />
       )}
       <Player
+        handheld={handheld}
         engine={engine}
         state={state}
         segment={segment}

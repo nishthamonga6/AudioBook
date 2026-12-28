@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import type { Types } from "mongoose";
 import { analyzeByRules, analyzeChapter, topMoods } from "@/lib/analysis";
-import { askTeller, llmProvider } from "@/lib/analysis/llm";
+import { askTeller, LABEL_VERSION, llmProvider } from "@/lib/analysis/llm";
 import { mayUseAi } from "@/lib/ai-consent";
 import { isMature, needsCarefulCheck, RULES_VERSION } from "@/lib/analysis/rules";
 import { toChapterData } from "@/lib/chapter-data";
 import { handleUser, HttpError, ownedChapter, readJson } from "@/lib/http";
 import { allow } from "@/lib/rate-limit";
-import { TELLER_VERSION } from "@/lib/analysis/teller";
+import { guessTeller, TELLER_VERSION } from "@/lib/analysis/teller";
 import { saveTeller, settleTellers } from "@/lib/tellers";
 import type { ChapterData, Mood, Segment } from "@/lib/types";
 import { Book } from "@/models/Book";
@@ -28,6 +28,12 @@ async function refreshMoodTags(bookId: Types.ObjectId) {
   const share = rows.map((r) => ({ mood: r._id, text: "x".repeat(Math.round((r.size / total) * 1000)) }) as Segment);
   const moodTags = topMoods(share);
   if (moodTags.length) await Book.updateOne({ _id: bookId }, { $set: { moodTags } });
+}
+
+/** A recording keeps the voices it was made with. When the new labels cast the lines differently, it has to be made again. */
+function recast(before: { pov: string; feel?: string | null }[], after: Segment[]) {
+  const changed = after.filter((s, i) => s.pov !== before[i]?.pov || s.feel !== before[i]?.feel).length;
+  return before.length !== after.length || changed > after.length * 0.05;
 }
 
 /**
@@ -62,7 +68,9 @@ export function POST(req: Request) {
     // Older word-rule results and older blocks are done again, because both checks have improved since.
     const recheck =
       (chapter.analysisSource === "rules" || chapter.narrationBlocked) && chapter.rulesVersion !== RULES_VERSION;
-    const done = chapter.analyzedAt && !recheck && (chapter.analysisSource === "llm" || chapter.aiRefused || !ai);
+    // The AI is asked for more than it used to be, once per chapter. A block stays as it is.
+    const labelled = chapter.labelVersion === LABEL_VERSION || (chapter.narrationBlocked && chapter.analysisSource === "llm");
+    const done = chapter.analyzedAt && !recheck && (!ai || (labelled && (chapter.analysisSource === "llm" || chapter.aiRefused)));
     if (done) {
       const missing = !chapter.teller && !chapter.aiRefused && !chapter.narrationBlocked && ai;
       if (missing && quick === true) return answer({ ...toChapterData(chapter, book), pending: true });
@@ -78,7 +86,7 @@ export function POST(req: Request) {
     // need a careful check are never skipped this way.
     if (quick === true && !done && ai && !chapter.narrationBlocked && !needsCarefulCheck(chapter.rawText)) {
       if (chapter.analyzedAt && !recheck) return answer({ ...toChapterData(chapter, book), pending: true });
-      const rough = analyzeByRules(chapter.rawText);
+      const rough = analyzeByRules(chapter.rawText, chapter.teller ?? guessTeller(chapter.rawText));
       const update = {
         analyzedSegments: rough.segments,
         analysisSource: rough.source,
@@ -93,12 +101,13 @@ export function POST(req: Request) {
       throw new HttpError(429, "You have reached today's limit for new chapters. Come back tomorrow.");
     }
 
-    const [result, teller] = await Promise.all([analyzeChapter(chapter.rawText, chapter.teller, ai), chapter.teller ?? (ai ? askTeller(chapter.rawText) : null)]);
+    const teller = chapter.teller ?? (ai ? await askTeller(chapter.rawText) : null);
+    const result = await analyzeChapter(chapter.rawText, teller ?? guessTeller(chapter.rawText), ai);
     // The AI blocked this before and could not be reached now: keep the block and ask again next time.
     if (chapter.narrationBlocked && chapter.analysisSource === "llm" && result.source === "rules") {
       return answer(toChapterData(chapter, book));
     }
-    if (result.refused) await Chapter.updateOne({ _id: chapter._id }, { $set: { aiRefused: true } });
+    if (result.refused) await Chapter.updateOne({ _id: chapter._id }, { $set: { aiRefused: true, labelVersion: LABEL_VERSION } });
     // Same rules, same result: keep the old version so cached audio stays usable.
     if (chapter.analyzedAt && !recheck && result.source === "rules") {
       return answer({ ...toChapterData(chapter, book), notice: result.notice });
@@ -110,9 +119,12 @@ export function POST(req: Request) {
       rulesVersion: RULES_VERSION,
       narrationBlocked: result.blocked,
       aiRefused: Boolean(result.refused),
+      ...(result.complete || result.refused ? { labelVersion: LABEL_VERSION } : {}),
       ...(teller ? { teller } : {}),
     };
-    await Chapter.updateOne({ _id: chapter._id }, { $set: update }, { runValidators: true });
+    const audio = chapter.audio?.make && recast(chapter.analyzedSegments, result.segments) ? { "audio.made": "relabelled" } : {};
+    await Chapter.updateOne({ _id: chapter._id }, { $set: { ...update, ...audio } }, { runValidators: true });
+    if (chapter.audio && "audio.made" in audio) chapter = { ...chapter, audio: { ...chapter.audio, made: "relabelled" } };
     if (teller && !chapter.teller) await saveTeller(chapter, teller);
     if (!result.blocked) await refreshMoodTags(chapter.bookId);
     return answer({ ...toChapterData({ ...chapter, ...update }, book), notice: result.notice });

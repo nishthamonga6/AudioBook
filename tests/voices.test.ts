@@ -89,9 +89,9 @@ test("changing any voice makes the old audio outdated, and changing back makes i
   }
 });
 
-test("recordings from before this change still count", () => {
-  assert.equal(madeWith({ narrator: "auto", man: "manly" }), "2-manly");
-  assert.equal(madeWith(fullCast(null, "deep")), "2-deep");
+test("recordings from before lines had feelings are made again", () => {
+  assert.equal(madeWith({ narrator: "auto", man: "manly" }), "3-manly");
+  assert.equal(madeWith(fullCast(null, "deep")), "3-deep");
 });
 
 test("voices that do not exist are dropped", () => {

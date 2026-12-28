@@ -60,7 +60,7 @@ test("only chapters where somebody speaks become outdated when their voice chang
   assert.notEqual(madeWith(before, ["Nora"]), madeWith(after, ["Nora"]));
   assert.equal(madeWith(before, ["Daniel"]), madeWith(after, ["Daniel"]));
   assert.notEqual(madeWith(cast), madeWith(before, []), "switching full cast on counts as a change");
-  assert.equal(madeWith(cast), "2-manly", "recordings from before stay valid");
+  assert.equal(madeWith(cast), "3-manly", "a book without named voices has no extra tag");
   assert.match(madeWith(after, ["Nora", "Daniel"]), /^[\w-]{1,80}$/, "the server accepts it");
 });
 

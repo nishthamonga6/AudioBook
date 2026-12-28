@@ -202,7 +202,7 @@ test("listening together: free books and own stories only, the host leads, a clo
     assert.deepEqual([asked.ask, asked.segments], [true, []]);
     // Recordings
     await host(`/api/chapters/${one}/audio?make=testtest1&index=0`, "POST", new Uint8Array(4000));
-    assert.equal((await host(`/api/chapters/${one}/audio`, "PUT", { make: "testtest1", size: 4000, seconds: 5, cues: [0], made: "2-manly" })).status, 200);
+    assert.equal((await host(`/api/chapters/${one}/audio`, "PUT", { make: "testtest1", size: 4000, seconds: 5, cues: [0], made: "3-manly" })).status, 200);
     assert.equal((await guest(`${at}/audio?chapter=${one}&make=testtest1&index=0`)).text.length > 0, true);
     assert.equal((await guest(`/api/chapters/${one}/audio?make=testtest1&index=0`)).status, 404);
     // Emoji

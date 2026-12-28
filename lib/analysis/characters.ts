@@ -1,4 +1,5 @@
 import type { Segment } from "../types";
+import { MEN, WOMEN } from "./names";
 import { VERBS as SAID } from "./scenes";
 import { speech } from "./speech";
 import { toUnits } from "./units";
@@ -58,8 +59,6 @@ const count = (text: string, re: RegExp) => text.match(re)?.length ?? 0;
 const HE = /\b(?:he|him|his|himself)\b/gi;
 const SHE = /\b(?:she|her|hers|herself)\b/gi;
 const title = (name: string) => (new RegExp(`^(?:${MR})\\b`).test(name) ? "male" : new RegExp(`^(?:${MRS})\\b`).test(name) ? "female" : null);
-const MEN = new Set("Adam Alan Albert Alex Alexander Andrew Anthony Arthur Ben Benjamin Bill Bob Brian Charles Charlie Chris Christopher Daniel Dan David Edward Eric Frank Fred George Gilbert Hal Harry Henry Jack Jacob James Jim Joe John Jonathan Joseph Kevin Leo Liam Louis Luke Mark Martin Matthew Max Michael Mike Nathan Nicholas Noah Oliver Oscar Patrick Paul Peter Philip Ralph Richard Robert Ryan Sam Samuel Simon Stephen Steven Theodore Thomas Tim Tom Tony Victor Walter William".split(" "));
-const WOMEN = new Set("Abigail Alice Amanda Amelia Amy Anna Anne Barbara Beth Betty Carol Caroline Catherine Charlotte Clara Daisy Diana Dorothy Eleanor Elizabeth Ella Ellen Emily Emma Eva Eve Fanny Florence Grace Hannah Helen Isabella Jane Jenny Jessica Josie Julia Julie Kate Katherine Kitty Laura Lily Lisa Louisa Lucy Lydia Margaret Maria Marilla Mary Mercedes Mina Nancy Nora Olivia Rachel Rose Ruby Ruth Sarah Sophia Sophie Susan Victoria Zoe".split(" "));
 const titled = (name: string) => /^(?:Mr|Mrs|Ms|Miss|Dr|Sir|Lord|Lady|Aunt|Uncle|Captain|Colonel|Professor|Judge|Doctor|Madame|Madam|Monsieur)\b/.test(name);
 const MOST = 30;
 

@@ -1,4 +1,5 @@
-import { MOODS, POVS, type Mood, type Pov, type Teller } from "../types";
+import { FEELS, MOODS, POVS, type Feel, type Mood, type Pov, type Power, type Teller } from "../types";
+import { plainPart } from "./rules";
 import type { Unit } from "./units";
 
 export interface Label {
@@ -7,10 +8,18 @@ export interface Label {
   mood: Mood;
   rate: number;
   pauseAfterMs: number;
+  feel?: Feel;
+  power?: Power;
 }
+/** Raise this when the AI is asked for more, so chapters it did before are done again. */
+export const LABEL_VERSION = 1;
 export interface LlmAnswer {
   segments: Label[];
   minorInSexualContent: boolean;
+  /** Some lines have no label. */
+  gaps?: boolean;
+  /** For a reason that may be gone next time: no time left, or the AI was busy. */
+  unanswered?: boolean;
 }
 /** The AI's child safety refusal. The chapter stays blocked. */
 export class ProhibitedContent extends Error {}
@@ -31,11 +40,13 @@ const SCHEMA = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["i", "pov", "mood", "rate", "pauseAfterMs"],
+        required: ["i", "pov", "mood", "feel", "power", "rate", "pauseAfterMs"],
         properties: {
           i: { type: "integer" },
           pov: { type: "string", enum: POVS },
           mood: { type: "string", enum: MOODS },
+          feel: { type: "string", enum: FEELS },
+          power: { type: "integer", minimum: 1, maximum: 3 },
           rate: { type: "number" },
           pauseAfterMs: { type: "integer" },
         },
@@ -60,6 +71,8 @@ Return one entry for every number in the "pieces" list. "before" is only context
 
 pov: who speaks the piece. "male" or "female" for words spoken by a character, judged from dialogue tags, names, pronouns and turn-taking. "narrator" for everything else, including tags like "she said", and for speakers whose gender is unclear. If a first-person narrator is clearly male or female, use that for their narration too.
 mood: "neutral", "romantic", "dramatic", "sensual" or "suspense". Judge the scene, not single words. Keep it steady inside a scene, and use "neutral" when nothing stands out.
+feel: what the person speaking this piece feels at that moment, and how an actor would play it. Judge line by line: it changes inside a scene. "calm", "tense" (watchful, uneasy), "fear", "anger" (hot, loud), "harsh" (cold, cruel, threatening, commanding), "sad" (grief, regret, hurt), "joy" (laughing, teasing, excited), "tender" (love, comfort), "desire" (wanting, intimate, breathless) or "urgent" (danger, a chase, a fight). For narration, what the storyteller feels while telling it. Use "calm" only when a line really carries nothing.
+power: 1 a hint, 2 clearly felt, 3 overwhelming, such as screaming, sobbing or the height of a scene.
 rate: 0.8 to 1.15. About 1 for neutral, 0.8 to 0.87 for romantic and sensual moments, about 0.9 for tense ones, up to 1.12 for urgent action.
 pauseAfterMs: 60 to 150 inside a sentence, 200 to 400 between sentences, 500 to 900 after a paragraph or scene beat, 700 to 1200 in romantic and sensual scenes, up to 1500 after a major moment.
 minorInSexualContent: true if the text shows someone who is or may be under 18 taking part in or being subjected to a sexual act, or describes them in a sexual way. When unsure whether such a person is under 18, answer true. Answer false when abuse is only mentioned without being shown, for example in a rescue, a crime investigation or a survivor's recovery, and false for sexual scenes between adults.
@@ -185,41 +198,62 @@ export async function askSmart(kind: keyof typeof SMART, input: { title: string;
 
 const BATCH = 90;
 const PARALLEL = 4;
+/** A refused passage is halved down to about this many lines, with at most this many questions more per chapter. */
+const SMALLEST = 12;
+const MORE_ASKS = 14;
 
 /** The model only returns labels by number, so it can never change a word of the book. */
 export async function analyzeWithLlm(units: Unit[], teller?: Teller | null, wait = MAX_WAIT_MS): Promise<LlmAnswer> {
   const ask = llmProvider() === "gemini" ? askGemini : askOpenAi;
   const signal = AbortSignal.timeout(wait);
-  const starts = Array.from({ length: Math.ceil(units.length / BATCH) }, (_, n) => n * BATCH);
+  const waiting: [from: number, to: number][] = Array.from({ length: Math.ceil(units.length / BATCH) }, (_, n) => [n * BATCH, Math.min(units.length, (n + 1) * BATCH)]);
   const answers: LlmAnswer[] = [];
+  const problems: unknown[] = [];
+  let again = MORE_ASKS;
+  const label = async (from: number, to: number) => {
+    const input = JSON.stringify({
+      ...(teller && teller !== "none" ? { storyteller: teller } : {}),
+      before: units.slice(Math.max(0, from - 6), from).map((u) => u.text),
+      pieces: units.slice(from, to).map((u, k) => ({ i: from + k, text: u.text, paragraph: u.paragraph })),
+    });
+    const answer = JSON.parse(await ask(input, signal, LABEL)) as LlmAnswer;
+    if (!Array.isArray(answer.segments)) throw new Error("Scene analysis came back in the wrong shape.");
+    // The quick pass sometimes flags a mere mention, so a flag gets one careful review. If the
+    // review itself fails, the flag stands.
+    if (answer.minorInSexualContent) {
+      const passage = units.slice(Math.max(0, from - 6), to).map((u) => u.text).join("\n");
+      const review = await ask(passage, AbortSignal.timeout(MAX_WAIT_MS), SECOND_LOOK).then(JSON.parse, (e) => {
+        if (e instanceof ProhibitedContent) throw e;
+        return null;
+      });
+      answer.minorInSexualContent = review?.shown !== false;
+    }
+    answers.push(answer);
+  };
   await Promise.all(
     Array.from({ length: PARALLEL }, async () => {
-      for (let start = starts.shift(); start !== undefined; start = starts.shift()) {
-        const from = start;
-        const input = JSON.stringify({
-          ...(teller && teller !== "none" ? { storyteller: teller } : {}),
-          before: units.slice(Math.max(0, from - 6), from).map((u) => u.text),
-          pieces: units.slice(from, from + BATCH).map((u, k) => ({ i: from + k, text: u.text, paragraph: u.paragraph })),
-        });
-        const answer = JSON.parse(await ask(input, signal, LABEL)) as LlmAnswer;
-        if (!Array.isArray(answer.segments)) throw new Error("Scene analysis came back in the wrong shape.");
-        // The quick pass sometimes flags a mere mention, so a flag gets one careful review. If the
-        // review itself fails, the flag stands.
-        if (answer.minorInSexualContent) {
-          const passage = units.slice(Math.max(0, from - 6), from + BATCH).map((u) => u.text).join("\n");
-          const review = await ask(passage, AbortSignal.timeout(MAX_WAIT_MS), SECOND_LOOK).then(JSON.parse, (e) => {
-            if (e instanceof ProhibitedContent) throw e;
-            return null;
-          });
-          answer.minorInSexualContent = review?.shown !== false;
+      for (let next = waiting.shift(); next; next = waiting.shift()) {
+        const [from, to] = next;
+        try {
+          await label(from, to);
+        } catch (e) {
+          if (e instanceof ProhibitedContent) throw e;
+          // One refused passage must not cost the whole chapter its voices: find it, and label the rest.
+          if (e instanceof Refused && to - from > SMALLEST && again >= 2) {
+            again -= 2;
+            const middle = Math.ceil((from + to) / 2);
+            waiting.push([from, middle], [middle, to]);
+          } else problems.push(e);
         }
-        answers.push(answer);
       }
     }),
   );
+  if (!answers.length) throw problems.find((e) => !(e instanceof Refused)) ?? problems[0];
   return {
     segments: answers.flatMap((a) => a.segments),
     minorInSexualContent: answers.some((a) => a.minorInSexualContent === true),
+    gaps: problems.length > 0,
+    unanswered: problems.some((e) => !(e instanceof Refused)),
   };
 }
 
@@ -241,11 +275,20 @@ export async function clearedByReview(text: string): Promise<{ cleared: boolean;
 export async function askTeller(text: string): Promise<Teller | null> {
   if (!llmProvider()) return null;
   const ask = llmProvider() === "gemini" ? askGemini : askOpenAi;
-  const middle = Math.floor(text.length / 2);
-  const excerpts = text.length < 9000 ? [text] : [text.slice(0, 4500), text.slice(middle, middle + 2500), text.slice(-1500)];
+  const signal = AbortSignal.timeout(MAX_WAIT_MS);
+  const question = async (from: string) => {
+    const middle = Math.floor(from.length / 2);
+    const excerpts = from.length < 9000 ? [from] : [from.slice(0, 4500), from.slice(middle, middle + 2500), from.slice(-1500)];
+    const { teller } = JSON.parse(await ask(excerpts.join("\n\n[...]\n\n"), signal, TELLER));
+    return ["male", "female", "none"].includes(teller) ? (teller as Teller) : null;
+  };
   try {
-    const { teller } = JSON.parse(await ask(excerpts.join("\n\n[...]\n\n"), AbortSignal.timeout(MAX_WAIT_MS), TELLER));
-    return ["male", "female", "none"].includes(teller) ? teller : null;
+    return await question(text).catch((e) => {
+      // Who tells a chapter also shows in its ordinary paragraphs.
+      const plain = plainPart(text);
+      if (!(e instanceof Refused) || plain.length < 600) throw e;
+      return question(plain);
+    });
   } catch (e) {
     console.error("teller", e instanceof Error ? e.message.slice(0, 200) : e);
     return null;

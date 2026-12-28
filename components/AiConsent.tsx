@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
 
 export const storeConsent = (aiConsent: boolean) => api("/api/account", "PATCH", { aiConsent });
 const list = (names: string[]) => names.join(" and ");
-const WHY = "It is used for better voices and scene moods, and for “Previously on…”, questions and the character map. Companies may keep what a free account sends and learn from it. If you say no, the book plays with VoxBook’s own rules.";
+const WHY = "It finds out who says each line and what they feel, so the voices have real emotion. It is also used for “Previously on…”, questions and the character map. Companies may keep what a free account sends and learn from it. If you say no, VoxBook guesses from single words, which is less accurate.";
 
 /** Asked before any text of a book leaves VoxBook. */
 export function AiQuestion({ companies, onAnswer }: { companies: string[]; onAnswer: (yes: boolean) => void }) {

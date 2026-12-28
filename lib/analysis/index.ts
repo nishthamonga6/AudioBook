@@ -1,6 +1,7 @@
-import { MOODS, POVS, type AnalysisSource, type Mood, type Segment, type Teller } from "../types";
+import { FEELS, MOODS, POVS, type AnalysisSource, type Mood, type Segment, type Teller } from "../types";
 import { analyzeWithLlm, clearedByReview, llmProvider, ProhibitedContent, Refused, type Label } from "./llm";
 import { analyzeWithRules, sexualisesMinors } from "./rules";
+import { isPower } from "./feelings";
 import { toUnits } from "./units";
 
 export interface Analysis {
@@ -10,6 +11,8 @@ export interface Analysis {
   notice?: string;
   /** The AI would not label this text, so the word rules did. Asking again would not help. */
   refused?: boolean;
+  /** The AI answered about every line it was willing to read. */
+  complete?: boolean;
 }
 
 const clamp = (n: unknown, min: number, max: number, fallback: number) =>
@@ -25,6 +28,7 @@ export function mergeLabels(base: Segment[], labels: Label[]): Segment[] {
       ...s,
       pov: POVS.includes(l.pov) ? l.pov : s.pov,
       mood: MOODS.includes(l.mood) ? l.mood : s.mood,
+      ...(l.feel && FEELS.includes(l.feel) ? { feel: l.feel, power: isPower(l.power) ? l.power : 2 } : {}),
       rate: clamp(l.rate, 0.8, 1.15, s.rate),
       pauseAfterMs: Math.round(clamp(l.pauseAfterMs, 0, 3000, s.pauseAfterMs)),
     };
@@ -34,13 +38,13 @@ export function mergeLabels(base: Segment[], labels: Label[]): Segment[] {
 const blocked: Analysis = { segments: [], source: "rules", blocked: true };
 
 /** Instant, without AI. */
-export function analyzeByRules(rawText: string): Analysis {
+export function analyzeByRules(rawText: string, teller?: Teller | null): Analysis {
   if (sexualisesMinors(rawText)) return blocked;
-  return { segments: analyzeWithRules(toUnits(rawText)), source: "rules", blocked: false };
+  return { segments: analyzeWithRules(toUnits(rawText), teller), source: "rules", blocked: false };
 }
 
 export async function analyzeChapter(rawText: string, teller?: Teller | null, mayAsk = true): Promise<Analysis> {
-  const rough = analyzeByRules(rawText);
+  const rough = analyzeByRules(rawText, teller);
   if (!mayAsk || !llmProvider()) return rough;
   // Words alone cannot tell a scene from a mention, a rescue or a bystander, so a careful read decides.
   if (rough.blocked) {
@@ -48,11 +52,13 @@ export async function analyzeChapter(rawText: string, teller?: Teller | null, ma
     if (!cleared) return { ...blocked, source: answered ? "llm" : "rules" };
   }
   const units = toUnits(rawText);
-  const base = analyzeWithRules(units);
+  const base = analyzeWithRules(units, teller);
   try {
     const answer = await analyzeWithLlm(units, teller, rough.blocked ? 60_000 : undefined); // a cleared chapter needs this answer
     if (answer.minorInSexualContent) return { ...blocked, source: "llm" };
-    return { segments: mergeLabels(base, answer.segments), source: "llm", blocked: false };
+    // The second check, piece by piece, has a gap: keep it blocked.
+    if (rough.blocked && answer.gaps) return blocked;
+    return { segments: mergeLabels(base, answer.segments), source: "llm", blocked: false, complete: !answer.unanswered };
   } catch (err) {
     if (err instanceof ProhibitedContent) return { ...blocked, source: "llm" };
     if (!(err instanceof Refused)) console.error(err);

@@ -1,13 +1,15 @@
 import { nameSpeakers } from "./analysis/characters";
+import { withFeelings } from "./analysis/feelings";
+import { speech } from "./analysis/speech";
 import { perform, scoreScenes } from "./analysis/scenes";
 import { guessTeller } from "./analysis/teller";
-import type { AnalysisSource, ChapterAudio, ChapterData, Segment, Teller } from "./types";
+import type { AnalysisSource, ChapterAudio, ChapterData, Feel, Power, Segment, Teller } from "./types";
 
 interface Source {
   _id: { toString(): string };
   rawText: string;
   lastPositionSeconds: number;
-  analyzedSegments: Segment[];
+  analyzedSegments: (Omit<Segment, "feel" | "power"> & { feel?: Feel | null; power?: number | null })[];
   analysisSource?: AnalysisSource | null;
   analyzedAt?: Date | null;
   narrationBlocked: boolean;
@@ -21,7 +23,8 @@ interface Cast {
 }
 
 export function toChapterData(c: Source, book: Cast): ChapterData {
-  const plain = c.analyzedSegments.map(({ text, pov, mood, rate, pauseAfterMs, paragraph }) => ({
+  const lines: Segment[] = c.analyzedSegments.map(({ text, pov, mood, rate, pauseAfterMs, paragraph, feel, power }) => ({
+    ...(feel ? { feel, power: (power ?? 1) as Power } : {}),
     text,
     pov,
     mood,
@@ -29,8 +32,10 @@ export function toChapterData(c: Source, book: Cast): ChapterData {
     pauseAfterMs,
     paragraph,
   }));
+  const plain = withFeelings(lines);
+  const voted = plain.some((s, i) => s.pov !== "narrator" && !speech(plain)[i]);
   // Until the AI has looked, a careful guess is better than always starting with the woman's voice.
-  const teller = c.teller ?? (c.analysisSource === "llm" ? null : guessTeller(c.rawText));
+  const teller = c.teller ?? (c.analysisSource === "llm" && voted ? null : guessTeller(c.rawText));
   const people = (book.fullCast && book.characters) || [];
   const named = people.flatMap((p) => (p.name ? [{ name: p.name, aliases: p.aliases ?? [], gender: p.gender === "male" || p.gender === "female" ? p.gender : null }] : []));
   return {

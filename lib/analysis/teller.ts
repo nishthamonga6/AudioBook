@@ -1,7 +1,8 @@
 import type { Teller } from "../types";
+import { nameGender } from "./names";
 
 /** Raise this when the rules below change, so books are looked at again. */
-export const TELLER_VERSION = 1;
+export const TELLER_VERSION = 2;
 
 export interface TellerResult {
   /** Null when the words alone do not settle it. */
@@ -18,6 +19,9 @@ const HE_SELF =
 const HE = /\b(?:he|him|his|himself)\b/gi;
 const SHE = /\b(?:she|her|hers|herself)\b/gi;
 const SPEECH = /“[^”]*(?:”|(?=\n\n)|$)|"[^"\n]*"/g;
+
+/** “Please, Adrian, …” */
+const CALLED = /“[^”]*?, (\p{Lu}\p{Ll}+)[,.!?…]/gu;
 
 const count = (text: string, re: RegExp) => text.match(re)?.length ?? 0;
 
@@ -51,7 +55,18 @@ export function weigh(e: Evidence, sure: boolean): Teller | null {
 }
 
 /** A quick guess for one chapter, used only until something better is known. */
-export const guessTeller = (text: string) => weigh(evidence(text), false);
+export function guessTeller(text: string): Teller | null {
+  const e = evidence(text);
+  const known = weigh(e, false);
+  if (known || e.words < 40 || e.i / e.words < 0.015) return known;
+  // Somebody says "I", so it is a man or a woman. Their name stands above the chapter, or others say it to them.
+  const [first] = text.trimStart().split(/\s+/);
+  const names = [...text.matchAll(CALLED)].map((m) => nameGender(m[1]));
+  const called = names.filter((g) => g === "female").length - names.filter((g) => g === "male").length;
+  const top = nameGender(first.replace(/[^\p{L}]/gu, "")) ?? null;
+  const lean = Math.log2((e.he + 3) / (e.she + 3)) + 1.5 * (e.sheSelf - e.heSelf) + Math.sign(called) + (top === "female" ? 2 : top === "male" ? -2 : 0);
+  return Math.abs(lean) < 0.3 ? null : lean > 0 ? "female" : "male";
+}
 
 const part = (title: string) => title.match(/^(.*?)\s*\((\d+)\/\d+\)$/);
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").trim();
@@ -62,7 +77,7 @@ function labels(chapters: { title: string; rawText: string }[]) {
   const starts = chapters.map((c) => {
     const out: string[] = [];
     const words = c.rawText.trimStart().slice(0, 120).split(/\s+/);
-    for (let n = 1; n <= 4 && /^\p{Lu}[\p{L}’'.-]*$/u.test(words[n - 1] ?? ""); n++) out.push(words.slice(0, n).join(" "));
+    for (let n = 1; n <= 4 && !/^I(?:[’'].*)?$/.test(words[n - 1] ?? "") && /^\p{Lu}[\p{L}’'.-]*$/u.test(words[n - 1] ?? ""); n++) out.push(words.slice(0, n).join(" "));
     return out;
   });
   const seen = new Map<string, number>();
@@ -76,6 +91,17 @@ function labels(chapters: { title: string; rawText: string }[]) {
     const best = starts[i].filter((p) => seen.get(p)! > 1 && isName(p)).sort((a, b) => seen.get(b)! - seen.get(a)! || b.length - a.length)[0];
     return best ? plain(best) : null;
   });
+}
+
+/** From the sentences that name somebody: "Zade lowers his gun". */
+function personGender(name: string, all: string): "male" | "female" | null {
+  const first = name.split(" ").at(-1)!;
+  const known = nameGender(first[0].toUpperCase() + first.slice(1));
+  if (known) return known;
+  const near = all.match(new RegExp(`(?<!\\p{L})${name.replace(/[^\p{L}\p{N} ]/gu, "")}(?!\\p{L})[^.!?]{0,120}`, "giu"))?.join(" ") ?? "";
+  const [he, she] = [count(near, HE), count(near, SHE)];
+  const lean = Math.log2((he + 1) / (she + 1));
+  return he + she < 4 || Math.abs(lean) < 1.2 ? null : lean > 0 ? "male" : "female";
 }
 
 /** Works out who tells every chapter of a book, using the whole book. Chapters must be in order. */
@@ -93,5 +119,12 @@ export function findTellers(chapters: { title: string; rawText: string }[]): Tel
     const old = sums.get(groups[i]);
     sums.set(groups[i], old ? add(old, e) : e);
   });
-  return groups.map((group) => ({ group, teller: weigh(sums.get(group)!, true) }));
+  const all = chapters.map((c) => c.rawText.replace(SPEECH, " ")).join("\n");
+  return groups.map((group) => {
+    const sum = sums.get(group)!;
+    const sure = weigh(sum, true);
+    // "Zade" stands above it and it says "I": then it is Zade who tells it.
+    const name = group.startsWith("name:") && sum.words >= 150 && sum.i / sum.words >= 0.015 ? group.slice(5) : null;
+    return { group, teller: sure ?? (name ? personGender(name, all) : null) };
+  });
 }

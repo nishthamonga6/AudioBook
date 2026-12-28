@@ -2,6 +2,12 @@ import type { Series } from "./series";
 
 export const POVS = ["male", "female", "narrator"] as const;
 export const MOODS = ["neutral", "romantic", "dramatic", "sensual", "suspense"] as const;
+/** What the person speaking feels right now. A scene has a mood, every line in it has a feeling. */
+export const FEELS = ["calm", "tense", "fear", "anger", "harsh", "sad", "joy", "tender", "desire", "urgent"] as const;
+export type Feel = (typeof FEELS)[number];
+/** A hint, clearly, or with everything they have. */
+export const POWERS = [1, 2, 3] as const;
+export type Power = (typeof POWERS)[number];
 export type Pov = (typeof POVS)[number];
 export type Mood = (typeof MOODS)[number];
 /** Where a book came from: a file, the Discover page, or written here. */
@@ -16,6 +22,8 @@ export interface Segment {
   text: string;
   pov: Pov;
   mood: Mood;
+  feel?: Feel;
+  power?: Power;
   /** Speaking rate, 0.8 to 1.15. */
   rate: number;
   pauseAfterMs: number;

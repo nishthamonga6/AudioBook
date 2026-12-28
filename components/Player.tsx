@@ -12,6 +12,8 @@ import { VoiceMenu } from "./VoiceMenu";
 import { Wave } from "./Wave";
 
 interface Props {
+  /** A phone or tablet. */
+  handheld: boolean;
   engine: NarrationEngine | null;
   state: PlayerState;
   segment: Segment | undefined;
@@ -38,7 +40,7 @@ interface Props {
 }
 const SPEEDS = [0.75, 0.9, 1, 1.15, 1.25, 1.5, 1.75, 2];
 
-export function Player({ engine, state, segment, tone, score, sound, onSound, dim, voices, cast, fixed, castHref, speaker, note, onVoices, onCast, hasPrevious, hasNext, onPrevious, onNext }: Props) {
+export function Player({ engine, state, handheld, segment, tone, score, sound, onSound, dim, voices, cast, fixed, castHref, speaker, note, onVoices, onCast, hasPrevious, hasNext, onPrevious, onNext }: Props) {
   const off = !engine;
   const loaded = useSyncExternalStore(studioProgress.subscribe, studioProgress.get, () => null);
   const waiting = state.provider === "studio" && loaded !== null && state.status !== "idle";
@@ -138,7 +140,7 @@ export function Player({ engine, state, segment, tone, score, sound, onSound, di
             </select>
           </label>
           <VoiceMenu voices={voices} current={state.provider} cast={cast} fixed={fixed} castHref={castHref} disabled={off} onVoices={onVoices} onCast={onCast} />
-          <Ambient sound={sound} onSound={onSound} dim={dim} score={score} playing={playing || (heard && state.status === "loading")} />
+          <Ambient hushed={handheld && state.provider === "browser"} sound={sound} onSound={onSound} dim={dim} score={score} playing={playing || (heard && state.status === "loading")} />
         </div>
       </div>
     </section>

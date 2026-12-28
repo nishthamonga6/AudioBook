@@ -86,6 +86,12 @@ The background sounds in `public/ambient` are made by `scripts/make-ambient.mjs`
 
 **Story so far** in the reader has a recap, questions and a character map. They only get chapters marked as finished (`/api/books/[id]/smart`), so nothing later can slip out. The map is counted from the text without AI (`lib/smart.ts`); the rest asks Gemini or OpenAI on the server, after permission, at most 30 times a day per person. Answers are kept in `SmartAnswer` for 90 days.
 
+## Feelings
+
+A scene has a mood; every line in it also has a feeling (`FEELS` in `lib/types.ts`: fear, anger, harsh, sad, joy, tender, desire and so on) and a strength from 1 to 3. The AI labels them in pieces. When it refuses a piece, that piece is halved until only the refused lines are left, and only those fall back to the word rules in `lib/analysis/feelings.ts`. `lib/player/direction.ts` turns a feeling into speed, loudness, melody and a small change of pitch. Raise `ACTING` in `lib/player/cast.ts` when that changes, so recordings are made again.
+
+Background sound is levelled in `lib/player/ambience.ts` to stay 18 dB below the voice. On a phone with the Basic voice it is off until somebody picks a sound.
+
 ## Listening together
 
 The host opens a room from the reader and sends the link (`/together/[code]`, `models/Room.ts`). The code is random and is the only way in; guests also need an account. Pages ask every two seconds where the host is (`lib/together.ts`), so no separate server is needed. Only free books and stories the host says they wrote can be shared (`mayShare`), and that is checked on every request; uploads never. Guests get text and recordings only through the room, and only while it is open. A room ends when the host closes it, or six hours after the host was last there.

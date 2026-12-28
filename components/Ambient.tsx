@@ -2,6 +2,7 @@
 import { Howl } from "howler";
 import { useEffect, useRef, useState } from "react";
 import { CloudRain, Drama, Flame, Headphones, VolumeOff } from "lucide-react";
+import { START, trim } from "@/lib/player/ambience";
 import type { Score } from "@/lib/types";
 import { usePopover } from "./usePopover";
 
@@ -12,14 +13,11 @@ const SOUNDS = [
   { id: "fireplace", name: "Fireplace", Icon: Flame },
   { id: "lofi", name: "Soft lo-fi", Icon: Headphones },
 ] as const;
-/** The voice is soft in love scenes, so the music steps back too. */
-const QUIETER: Record<string, number> = { "mood-romantic": 0.7, "mood-sensual": 0.75, "mood-neutral": 0.5 };
-const trim = (track: string) => QUIETER[track] ?? 1;
 export type Sound = (typeof SOUNDS)[number]["id"];
 
 /** Background sound while the book is being read. "Match the scene" plays music for the current scene. */
-export function Ambient({ score, playing, sound, onSound: setSound, dim }: { score: Score; playing: boolean; sound: Sound; onSound: (s: Sound) => void; dim: number }) {
-  const [volume, setVolume] = useState(0.35);
+export function Ambient({ score, playing, sound, onSound: setSound, dim, hushed = false }: { score: Score; playing: boolean; sound: Sound; onSound: (s: Sound) => void; dim: number; hushed?: boolean }) {
+  const [volume, setVolume] = useState(START);
   const { open, setOpen, box } = usePopover();
   const [failed, setFailed] = useState(false);
   const howl = useRef<Howl | null>(null);
@@ -29,7 +27,7 @@ export function Ambient({ score, playing, sound, onSound: setSound, dim }: { sco
   const howlTrim = useRef(1);
 
   // Every sound belongs to the reading: it starts with the voice and stops with it.
-  const track = !playing || sound === "off" ? null : sound !== "scene" ? sound : `mood-${score}`;
+  const track = !playing || sound === "off" || (hushed && sound === "scene") ? null : sound !== "scene" ? sound : `mood-${score}`;
   useEffect(() => {
     level.current = volume * dim;
     howl.current?.volume(level.current * howlTrim.current);
@@ -81,6 +79,7 @@ export function Ambient({ score, playing, sound, onSound: setSound, dim }: { sco
             style={{ "--at": `${volume * 100}%` } as React.CSSProperties}
             onChange={(e) => setVolume(Number(e.target.value))}
           />
+          {hushed && sound === "scene" && <p className="mt-2 text-xs text-soft">Quiet for now, so the Basic voice is easy to hear. Pick a sound to turn it on.</p>}
           {!playing && sound !== "off" && <p className="mt-2 text-xs text-soft">Starts when you press play.</p>}
           {failed && <p role="alert" className="mt-2 text-xs text-romantic">That sound did not load.</p>}
         </div>

@@ -69,7 +69,7 @@ test("voices and synced audio belong to one account", { skip: !URL_ && "set VOXB
     const at = `/api/chapters/${chapter}/audio`;
     const part = `${at}?make=testtest1&index=0`;
     assert.equal((await me(part, "POST", new Uint8Array(4000))).status, 200);
-    const finish = { make: "testtest1", size: 4000, seconds: 50, cues: data.segments.map((_: unknown, i: number) => i), made: "2-husky" };
+    const finish = { make: "testtest1", size: 4000, seconds: 50, cues: data.segments.map((_: unknown, i: number) => i), made: "3-husky" };
     assert.equal((await other(part, "POST", new Uint8Array(4000))).status, 404);
     assert.equal((await me(at, "PUT", finish)).status, 200);
     const synced = (await me("/api/audio")).body;

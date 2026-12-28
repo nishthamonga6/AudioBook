@@ -54,7 +54,7 @@ test("his voice follows the choice, and stays clean in every mood", () => {
     // Only depth and chest tone: a growl effect was heard as scratching.
     for (const d of [a, b]) assert.ok(Object.keys(d.sound ?? {}).every((k) => k === "pitch" || k === "bass"));
   }
-  assert.equal(direct(read("“You will answer for this today,” she said."), 0, cast("male")).sound, undefined);
+  assert.equal(direct(read("“You will answer for this today,” she said."), 0, cast("male")).sound?.bass ?? 0, 0, "his chest tone is only his");
 });
 
 test("sensual scenes are slower than normal but do not drag", () => {

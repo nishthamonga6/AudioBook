@@ -129,6 +129,8 @@ export function perform(segments: Segment[], teller?: Teller | null): Segment[] 
   const scenes = sceneMoods(settled);
   return settled.map((s, i) => {
     if (s.mood !== "neutral" || scenes[i] === "neutral") return s;
+    // Laughing or crying near a love scene is not part of it.
+    if (scenes[i] === "sensual" && s.feel && !["calm", "desire", "tender"].includes(s.feel)) return s;
     const slow = scenes[i] === "sensual" || scenes[i] === "romantic" ? 0.88 : scenes[i] === "suspense" ? 0.94 : 1;
     return { ...s, mood: scenes[i], rate: Math.min(s.rate, slow) };
   });

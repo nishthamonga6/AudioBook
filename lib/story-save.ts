@@ -30,7 +30,7 @@ export function readStory(body: Record<string, unknown>) {
 }
 
 // Everything that was worked out from the old text.
-const STALE = { analysisSource: 1, analyzedAt: 1, rulesVersion: 1, teller: 1, tellerGroup: 1, speakers: 1, audio: 1, audioOff: 1, aiRefused: 1 } as const;
+const STALE = { analysisSource: 1, analyzedAt: 1, rulesVersion: 1, labelVersion: 1, teller: 1, tellerGroup: 1, speakers: 1, audio: 1, audioOff: 1, aiRefused: 1 } as const;
 
 /** Puts a new version of a story in place. Chapters that did not change keep their recording, notes and place. */
 export async function updateStory(userId: string, book: { _id: Types.ObjectId; cast?: unknown }, title: string, chapters: ParsedChapter[], ownWork: boolean) {

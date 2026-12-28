@@ -438,7 +438,12 @@ export class NarrationEngine {
         hasBoundaries = true;
         this.set({ fraction: Math.min(0.99, (offset + e.charIndex) / text.length) });
       };
-      u.onend = () => this.next(run);
+      u.onend = () => {
+        // Some phones report a voice as finished at once without having said anything.
+        const wanted = text.length - offset;
+        if (run === this.run && !this.plainVoice && !retried && wanted > 25 && performance.now() - startedAt < (wanted / 60) * 1000 / u.rate) return fail();
+        this.next(run);
+      };
       u.onerror = () => fail();
       const fail = () => {
         if (run !== this.run) return;

@@ -1,4 +1,6 @@
-import type { Mood, Pov, Segment } from "../types";
+import type { Mood, Pov, Segment, Teller } from "../types";
+import { feelings } from "./feelings";
+import { nameGender } from "./names";
 import type { Unit } from "./units";
 
 const words = (list: string) => new RegExp(`(?<!\\p{L})(?:${list})(?!\\p{L})`, "giu");
@@ -20,7 +22,7 @@ const MOOD_WORDS: Record<Exclude<Mood, "neutral">, RegExp> = {
 const PRIORITY = ["sensual", "romantic", "dramatic", "suspense"] as const;
 
 /** Raise this when the rules change, so chapters done by older rules are done again. */
-export const RULES_VERSION = 6;
+export const RULES_VERSION = 7;
 
 export const PACE: Record<Mood, { rate: number; pause: number }> = {
   neutral: { rate: 1, pause: 220 },
@@ -72,6 +74,8 @@ function speaker(tag: string, names: Map<string, number>): Pov | null {
     const who = m[1];
     if (count(who, FEMALE)) return "female";
     if (count(who, MALE)) return "male";
+    const known = nameGender(who);
+    if (known) return known;
     const lean = names.get(who) ?? 0;
     if (lean) return lean > 0 ? "female" : "male";
   }
@@ -79,8 +83,14 @@ function speaker(tag: string, names: Map<string, number>): Pov | null {
   return lean > 0 ? "female" : lean < 0 ? "male" : null;
 }
 
-function povs(units: Unit[]): Pov[] {
+const SAID = new RegExp(`^(?:I\\b(?!['’]?m\\b)|(?:${SAY}) I\\b)`);
+const I_LEAD = new RegExp(`\\bI (?:\\w+ly )?(?:${SAY}|say|ask|reply|answer|whisper|murmur|shout|mutter|snap|growl|tell)\\b[^.!?]{0,40}[,:]$`);
+
+/** `teller` is the man or woman who says "I" in this chapter. */
+function povs(units: Unit[], teller?: Teller | null): Pov[] {
+  const me = teller && teller !== "none" ? teller : null;
   const names = nameGenders(units);
+  let mine = false; // the storyteller spoke last
   const turns: Pov[] = []; // who spoke in earlier dialogue paragraphs, for untagged back-and-forth
   const byParagraph = new Map<number, Pov>();
   return units.map((u, i) => {
@@ -92,9 +102,15 @@ function povs(units: Unit[]): Pov[] {
       return "";
     };
     const last = turns.at(-1);
+    const [after, before] = [inParagraph(1), inParagraph(-1)];
+    const byMe = me !== null && (SAID.test(after) || (!after && I_LEAD.test(before)));
+    const named = byMe ? me : (speaker(after, names) ?? speaker(before, names));
+    // Nobody is named: people take turns, and in a story told by "I" one of the two is the storyteller.
+    const turn = named === null && me !== null && last ? (mine ? turns.findLast((_, k) => k < turns.length - 1) ?? (me === "male" ? "female" : "male") : me) : null;
+    mine = byMe || (turn !== null && !mine);
     const guess =
-      speaker(inParagraph(1), names) ??
-      speaker(inParagraph(-1), names) ??
+      named ??
+      turn ??
       (last === "male" ? "female" : last === "female" ? "male" : "narrator");
     byParagraph.set(u.paragraph, guess);
     if (guess !== "narrator") turns.push(guess);
@@ -111,9 +127,10 @@ function shape(text: string) {
 }
 
 /** Word rules only. Used without an AI key, and to fill any gap an AI answer leaves. */
-export function analyzeWithRules(units: Unit[]): Segment[] {
+export function analyzeWithRules(units: Unit[], teller?: Teller | null): Segment[] {
   const mood = moods(units);
-  const pov = povs(units);
+  const pov = povs(units, teller);
+  const feel = feelings(units.map((u, i) => ({ ...u, mood: mood[i] })));
   return units.map((u, i) => {
     const pace = PACE[mood[i]];
     const endsParagraph = units[i + 1]?.paragraph !== u.paragraph;
@@ -123,6 +140,7 @@ export function analyzeWithRules(units: Unit[]): Segment[] {
       paragraph: u.paragraph,
       pov: pov[i],
       mood: mood[i],
+      ...feel[i],
       rate: Math.min(1.15, Math.max(0.8, pace.rate + shape(u.text).rate)),
       pauseAfterMs: midSentence ? 90 : pace.pause + shape(u.text).pause + (endsParagraph ? 350 : 0),
     };
@@ -148,6 +166,9 @@ const PET_NAME = /^(?:the|a|this|that) (?:good|bad|silly|naughty|dirty|filthy) l
 const MEMORY = /\b(?:when|since|until|before|after) (?:i|he|she|we|they)\b[^.!?]{0,40}$/i;
 const LOOKING_BACK = /^[- ](?:self|brain|mind|memory)/i;
 const NEAR = 300;
+
+/** Paragraphs without a single explicit word. */
+export const plainPart = (text: string) => text.split(/\n{2,}/).filter((p) => !p.match(EXPLICIT)).join("\n\n");
 
 /** Two explicit words close by make a scene; a single one is only a mention. For the account's 18+ setting. */
 export function isMature(text: string) {

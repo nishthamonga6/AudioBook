@@ -1,5 +1,5 @@
 import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
-import { MOODS, POVS } from "@/lib/types";
+import { FEELS, MOODS, POVS } from "@/lib/types";
 
 const segmentSchema = new Schema(
   {
@@ -9,6 +9,8 @@ const segmentSchema = new Schema(
     rate: { type: Number, min: 0.8, max: 1.15, required: true },
     pauseAfterMs: { type: Number, min: 0, max: 3000, required: true },
     paragraph: { type: Number, required: true },
+    feel: { type: String, enum: FEELS },
+    power: { type: Number, min: 1, max: 3 },
   },
   { _id: false },
 );
@@ -27,6 +29,8 @@ const chapterSchema = new Schema({
   analysisSource: { type: String, enum: ["llm", "rules"] },
   analyzedAt: { type: Date },
   rulesVersion: { type: Number },
+  /** Which questions the AI has answered about it (see LABEL_VERSION). Missing: ask again, it knows more now. */
+  labelVersion: { type: Number },
   teller: { type: String, enum: ["male", "female", "none"] },
   speakers: { type: [String], default: undefined }, // names from the book's characters
   tellerGroup: { type: String }, // chapters told by the same person share this

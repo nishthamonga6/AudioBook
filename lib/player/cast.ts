@@ -101,7 +101,7 @@ function short(text: string) {
 }
 
 /** Raise this when the acting changes, so recordings made the old way are made again. */
-const ACTING = 2;
+const ACTING = 3;
 /**
  * Names the voices a recording was made with. When it no longer matches the book, the recording is outdated.
  * The usual voices are left out, so recordings from before they could be chosen still count.
