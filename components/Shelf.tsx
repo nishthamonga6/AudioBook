@@ -111,6 +111,7 @@ export function Shelf({ userId, books, next }: { userId: string; books: ShelfBoo
           <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-4">
             <Link href="/discover" className="cta">Find a free book</Link>
             <Link href="/upload" className="ul tap text-sm">Upload your own</Link>
+            <Link href="/write" className="ul tap text-sm">Write a story</Link>
           </div>
         </div>
       </main>

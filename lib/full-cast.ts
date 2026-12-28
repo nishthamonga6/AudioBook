@@ -31,7 +31,9 @@ export async function settleCharacters(bookId: Types.ObjectId, cast: FullCast) {
   const chapters = await Chapter.find({ bookId }, "rawText teller").sort({ chapterNumber: 1 }).lean();
   const { characters, speakers } = findCharacters(chapters.map((c) => c.rawText));
   const firstPerson = chapters.some((c) => c.teller === "male" || c.teller === "female");
-  const people = castPeople(characters, cast, firstPerson);
+  // Voices that were picked before stay, also when a story is edited.
+  const before = new Map(personList((await Book.findById(bookId).select("characters").lean()) ?? {}).map((p) => [p.name, p.voice]));
+  const people = castPeople(characters, cast, firstPerson).map((p) => ({ ...p, voice: before.get(p.name) ?? p.voice }));
   await Chapter.bulkWrite(chapters.map((c, i) => ({ updateOne: { filter: { _id: c._id }, update: { $set: { speakers: speakers[i] } } } })));
   await Book.updateOne({ _id: bookId }, { $set: { characters: people } });
   return people;

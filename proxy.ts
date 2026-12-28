@@ -20,4 +20,4 @@ export async function proxy(req: NextRequest) {
   return NextResponse.next();
 }
 
-export const config = { matcher: ["/", "/auth", "/upload", "/library/:path*", "/saved", "/account", "/discover", "/words", "/pick"] };
+export const config = { matcher: ["/", "/auth", "/upload", "/library/:path*", "/saved", "/account", "/discover", "/words", "/pick", "/write"] };

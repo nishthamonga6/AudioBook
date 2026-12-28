@@ -1,7 +1,7 @@
 // Talks to a running VoxBook, see person.ts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { openChapter, person, uploadBook, URL_ } from "./person";
+import { chapterIds, openChapter, person, uploadBook, URL_ } from "./person";
 
 const skip = !URL_ && "set VOXBOOK_URL";
 
@@ -82,5 +82,46 @@ test("bedtime: the place is kept for the owner, and only inside the book", { ski
     assert.match((await me(`/library/${book.id}`)).text, /\\"asleep\\":null/);
   } finally {
     for (const { id } of [book, second]) await me(`/api/books/${id}`, "DELETE");
+  }
+});
+
+test("stories: private, editable, and unchanged chapters keep what belongs to them", { skip }, async () => {
+  const [me, other] = [await person(), await person()];
+  const first = "“Where were you?” asked Nora. “At home,” said Daniel. “I waited,” said Nora. “I know,” said Daniel.";
+  const made = await me("/api/stories", "POST", { title: "The Station", text: `# One\n\n${first}\n\n# Two\n\nThe wind blows.`, ownWork: true });
+  assert.equal(made.status, 201, made.text);
+  const book = made.body.id;
+  const at = `/api/stories/${book}`;
+  try {
+    const [one, two] = await chapterIds(me, book);
+    await openChapter(me, one);
+    await openChapter(me, two);
+    await me("/api/marks", "PUT", { chapterId: two, line: 0, note: "keep me" });
+    await me("/api/marks", "PUT", { chapterId: one, line: 0, note: "first" });
+    await me(`/api/chapters/${two}`, "PATCH", { isCompleted: true });
+    await me("/api/voices", "PATCH", { bookId: book, person: { name: "Nora", voice: "af_nova" } });
+    // One changes, a new chapter comes in between, Two moves on
+    const text = `# One\n\nIt rained. ${first}\n\n# Middle\n\nNew words.\n\n# Two\n\nThe wind blows.`;
+    assert.equal((await me(at, "PUT", { title: "The Station", text })).status, 200);
+    const now = await chapterIds(me, book);
+    assert.deepEqual([now.length, now[0], now[2]], [3, one, two]);
+    assert.match((await openChapter(me, one)).body.rawText, /^It rained/);
+    const notes = (await me(`/api/marks?book=${book}`)).body.marks;
+    assert.deepEqual(notes.map((m: { note: string; chapterNumber: number }) => [m.note, m.chapterNumber]).sort(), [["first", 1], ["keep me", 3]]);
+    assert.equal((await me(`/api/voices?book=${book}`)).body.cast.people.Nora, "af_nova");
+    assert.match((await me(`/write?book=${book}`)).text, /It rained/);
+    // Only the owner, only stories, only real input
+    assert.equal((await other(at, "PUT", { title: "x", text: "y" })).status, 404);
+    assert.equal((await other(`/write?book=${book}`)).status, 404);
+    assert.equal((await other(`/library/${book}`)).status, 404);
+    assert.equal((await openChapter(other, one)).status, 404);
+    assert.equal((await me("/api/stories", "POST", { title: "", text: "y" })).status, 400);
+    assert.equal((await me("/api/stories", "POST", { title: "x", text: "  " })).status, 400);
+    assert.equal((await fetch(`${URL_}/api/stories`, { method: "POST", body: "{}" })).status, 401);
+    const upload = await uploadBook(me, "File", [["One", "The wind blows."]]);
+    assert.equal((await me(`/api/stories/${upload.id}`, "PUT", { title: "x", text: "y" })).status, 403);
+    await me(`/api/books/${upload.id}`, "DELETE");
+  } finally {
+    await me(`/api/books/${book}`, "DELETE");
   }
 });

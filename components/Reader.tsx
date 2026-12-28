@@ -45,6 +45,8 @@ interface Props {
   elevenlabs?: boolean;
   /** Start reading as soon as the chapter is here. */
   play?: boolean;
+  /** For a story written here. */
+  editHref?: string;
   /** The next part of its series. */
   next?: NextPart | null;
   /** Where the bedtime mode began to fade last time. */
@@ -115,7 +117,7 @@ const Page = memo(function Page({ segments, active, tone, picked, marks, onPick 
   );
 });
 
-export function Reader({ bookId, userId, email, title, chapters: initial, startId, startAt, elevenlabs = false, play = false, next = null, asleep: slept = null, choices, offline }: Props) {
+export function Reader({ bookId, userId, email, title, chapters: initial, startId, startAt, elevenlabs = false, play = false, editHref, next = null, asleep: slept = null, choices, offline }: Props) {
   const saved = Boolean(offline);
   const cover = useRef<HTMLDivElement>(null);
   const [chapters, setChapters] = useState(initial);
@@ -557,7 +559,7 @@ export function Reader({ bookId, userId, email, title, chapters: initial, startI
         <article className="mx-auto max-w-[40rem] pt-7 sm:pt-11">
           <h2 className="font-display text-3xl font-semibold leading-tight tracking-tight">{chapter.title}</h2>
           <p className="mb-8 mt-2 text-sm text-soft">
-            Chapter {position + 1} of {chapters.length} · about {chapter.minutes} min
+            Chapter {position + 1} of {chapters.length} · about {chapter.minutes} min{editHref && <> · <Link href={editHref} className="ul tap text-paper">Edit the story</Link></>}
           </p>
           {asleep && chapters.some((c) => c.id === asleep.chapterId) && (
             <section aria-label="Bedtime" className="mb-8 animate-rise rounded-xl bg-panel p-4 text-sm">

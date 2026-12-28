@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown } from "lucide-react";
 import { api } from "@/lib/api";
+import { forgetDrafts } from "@/lib/drafts";
 import { forgetAsleep } from "@/lib/player/bedtime";
 import { forgetChoices } from "@/lib/player/choices";
 import { removeSaved, savedChapters } from "@/lib/player/offline";
@@ -11,7 +12,7 @@ import { Logo } from "./Logo";
 import { usePopover } from "./usePopover";
 
 const TOP = [["/library", "Library"], ["/discover", "Discover"]];
-const MORE = [["/pick", "Pick for me"], ["/upload", "Upload"], ["/words", "My words"], ["/saved", "Saved"], ["/account", "Account"]];
+const MORE = [["/pick", "Pick for me"], ["/write", "Write a story"], ["/upload", "Upload"], ["/words", "My words"], ["/saved", "Saved"], ["/account", "Account"]];
 
 /** Without a name there is no login to end: the Saved page also opens without internet. */
 export function Header({ name }: { name?: string }) {
@@ -27,6 +28,7 @@ export function Header({ name }: { name?: string }) {
       await api("/api/auth/logout", "POST");
       forgetChoices();
       forgetAsleep();
+      forgetDrafts();
       await removeSaved(() => true); // the next person on this device must not find them
     } catch (err) {
       dialog.current?.showModal();

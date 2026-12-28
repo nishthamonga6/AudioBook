@@ -73,6 +73,7 @@ export default async function ReaderPage(props: Props) {
       startAt={Number.isInteger(line) && line >= 0 && start.chapterNumber === wanted ? { line, play: query.play === "1" } : undefined}
       play={query.play === "1"}
       elevenlabs={hasElevenLabs()}
+      editHref={book.fileType === "story" ? `/write?book=${book._id}` : undefined}
       next={next}
       asleep={book.asleep?.chapterId ? { chapterId: book.asleep.chapterId.toString(), seconds: book.asleep.seconds ?? 0 } : null}
       choices={choicesOf(book, user?.voice)}

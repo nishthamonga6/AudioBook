@@ -25,6 +25,8 @@ const bookSchema = new Schema({
   /** Where the bedtime mode began to fade, until the reader has been asked about it. */
   asleep: { type: new Schema({ chapterId: Schema.Types.ObjectId, seconds: Number }, { _id: false }), default: undefined },
   author: { type: String, trim: true },
+  /** A story whose owner says they wrote it, so it may be shared in a listening room. */
+  ownWork: { type: Boolean },
   /** Which book of lib/discover.ts this is. */
   freeId: { type: String },
   createdAt: { type: Date, default: Date.now },

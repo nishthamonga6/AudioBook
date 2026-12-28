@@ -78,6 +78,10 @@ Three full-screen modes on top of the same player (`components/Modes.tsx`), so n
 
 The background sounds in `public/ambient` are made by `scripts/make-ambient.mjs` from noise and sine waves, and are released as CC0 1.0 (public domain).
 
+## Stories
+
+`/write` turns typed or pasted text into a private book (`fileType: "story"`, `lib/story.ts`, `/api/stories`). Editing one keeps the recording, notes and place of every chapter whose text did not change (`lib/story-save.ts`). Drafts stay in `localStorage` until saved or logged out.
+
 ## Bookmarks and notes
 
 Tapping a sentence opens a sheet to play from there, bookmark it, highlight it or write a note (`components/MarkSheet.tsx`). Each book has a Notes page with Markdown export. Marks are stored per sentence number (`models/Mark.ts`), which depends only on the chapter's text and `lib/analysis/units.ts`: changing how text is cut there would move existing notes.
